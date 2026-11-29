@@ -77,11 +77,14 @@ def seed_admin_user(db: Session) -> None:
     email = settings.ADMIN_EMAIL.strip().lower()
     if db.query(User).filter(User.email == email).first():
         return
+    from app.core.tenancy import ensure_org
+    org_id, org_name = ensure_org(db, "VendorGuard")
     db.add(User(
         name=settings.ADMIN_NAME,
         email=email,
         role="admin",
-        organization="VendorGuard",
+        org_id=org_id,
+        organization=org_name,
         password_hash=hash_password(settings.ADMIN_PASSWORD),
     ))
     db.commit()
@@ -93,11 +96,17 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
     if db.query(User).filter(User.email == email).first():
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
 
+    # Each self-registration gets its own isolated workspace; joining an
+    # existing one happens through an admin invitation (admin user management).
+    from app.core.tenancy import ensure_org
+    org_id, org_name = ensure_org(db, payload.organization or f"{payload.name.strip()}'s Workspace")
+
     user = User(
         name=payload.name.strip(),
         email=email,
         role="procurement_officer",
-        organization=(payload.organization or "VendorGuard").strip()[:200],
+        org_id=org_id,
+        organization=org_name,
         password_hash=hash_password(payload.password),
     )
     db.add(user)

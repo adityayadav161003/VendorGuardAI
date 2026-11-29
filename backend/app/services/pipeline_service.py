@@ -63,12 +63,17 @@ class PipelineService:
         db.refresh(job)
         return job
 
-    def execute_pipeline(self, job_id: str) -> Dict[str, Any]:
+    def execute_pipeline(self, job_id: str, org_id: str = None) -> Dict[str, Any]:
         """
         Runs the full 8-stage pipeline synchronously or in a background worker thread.
         Updates job status and stage timings incrementally.
+        ``org_id`` carries the tenant context of the requesting user so the
+        worker session is fenced to the same organization (core/tenancy.py).
         """
         db: Session = SessionLocal()
+        if org_id:
+            from app.core.tenancy import set_session_org
+            set_session_org(db, org_id)
         try:
             job = db.query(PipelineJob).filter(PipelineJob.job_id == job_id).first()
             if not job:

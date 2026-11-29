@@ -7,12 +7,44 @@ from tests.conftest import admin_client, anon_client
 
 
 def _register(name: str) -> dict:
+    """Self-registration: always creates the user's own isolated workspace."""
     res = anon_client().post("/api/auth/register", json={
         "name": name, "email": f"{name.lower().replace(' ', '.')}@test.local",
         "password": "Throwaway@123",
     })
     assert res.status_code == 201, res.text
     return res.json()["user"]
+
+
+def _seed_member(name: str, role: str = "procurement_officer") -> dict:
+    """Create a user inside the workspace admin's org.
+
+    Under multi-tenancy, self-registration starts an isolated org, so members
+    of an existing workspace are added by its administrator. Seeding mirrors
+    that membership directly; the tests then exercise the real admin API.
+    """
+    from app.core.database import SessionLocal
+    from app.core.security import hash_password
+    from app.models.entities import User
+
+    db = SessionLocal()
+    email = f"{name.lower().replace(' ', '.')}@test.local"
+    user = db.query(User).filter(User.email == email).first()
+    if not user:
+        admin = db.query(User).filter(User.email == "admin@test.local").first()
+        user = User(
+            name=name, email=email, role=role,
+            org_id=admin.org_id, organization=admin.organization,
+            password_hash=hash_password("Throwaway@123"),
+        )
+        db.add(user)
+    else:
+        user.role = role
+    db.commit()
+    db.refresh(user)
+    result = {"user_id": user.user_id, "email": email}
+    db.close()
+    return result
 
 
 def _admin_promote(admin, user_id: str):
@@ -41,7 +73,7 @@ def test_non_admin_cannot_list_or_change_roles():
 
 
 def test_admin_can_change_member_role():
-    user = _register("Promotable Person")
+    user = _seed_member("Promotable Person")
     res = admin_client.patch(f"/api/admin/users/{user['user_id']}", json={"role": "reviewer"})
     assert res.status_code == 200
     assert res.json()["role"] == "reviewer"
@@ -61,11 +93,8 @@ def test_multi_admin_demotion_and_self_guard_protection():
     """With two admins, a non-self demotion is allowed; the self-change guard
     plus the last-admin rule together guarantee at least one admin remains."""
     c = anon_client()
-    reg = c.post("/api/auth/register", json={
-        "name": "Second Admin Probe", "email": "second-admin@test.local", "password": "SecondAdmin@123",
-    })
-    assert reg.status_code == 201
-    probe_id = reg.json()["user"]["user_id"]
+    probe = _seed_member("Second Admin Probe")
+    probe_id = probe["user_id"]
 
     _admin_promote(admin_client, probe_id)          # workspace now has 2 admins
 
@@ -85,7 +114,7 @@ def test_multi_admin_demotion_and_self_guard_protection():
 
 
 def test_role_change_is_audited():
-    user = _register("Audited Promotion")
+    user = _seed_member("Audited Promotion")
     admin_client.patch(f"/api/admin/users/{user['user_id']}", json={"role": "reviewer"})
     from app.core.database import SessionLocal
     from app.models.entities import AuditEvent

@@ -3,11 +3,22 @@ from datetime import datetime, timezone
 from sqlalchemy import Column, String, Text, Float, Integer, DateTime, ForeignKey, JSON
 from sqlalchemy.orm import relationship
 from app.core.database import Base
+from app.core.tenancy import OrgScopedMixin
 
 def generate_uuid() -> str:
     return str(uuid.uuid4())
 
-class User(Base):
+class Organization(Base):
+    __tablename__ = "organizations"
+
+    org_id = Column(String(36), primary_key=True, default=generate_uuid)
+    name = Column(String(150), unique=True, nullable=False, index=True)
+    plan = Column(String(20), default="standard")  # trial, standard, enterprise
+    license_key = Column(String(100), nullable=True)  # offline license verification
+    license_expires_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+class User(OrgScopedMixin, Base):
     __tablename__ = "users"
 
     user_id = Column(String(36), primary_key=True, default=generate_uuid)
@@ -20,7 +31,7 @@ class User(Base):
 
     audit_events = relationship("AuditEvent", back_populates="user")
 
-class Supplier(Base):
+class Supplier(OrgScopedMixin, Base):
     __tablename__ = "suppliers"
 
     supplier_id = Column(String(36), primary_key=True, default=generate_uuid)
@@ -41,7 +52,7 @@ class Supplier(Base):
     invites = relationship("SupplierInvite", back_populates="supplier", cascade="all, delete-orphan")
     timeline_events = relationship("SupplierTimeline", back_populates="supplier", cascade="all, delete-orphan")
 
-class Document(Base):
+class Document(OrgScopedMixin, Base):
     __tablename__ = "documents"
 
     document_id = Column(String(36), primary_key=True, default=generate_uuid)
@@ -60,7 +71,7 @@ class Document(Base):
     supplier = relationship("Supplier", back_populates="documents")
     extracted_entities = relationship("ExtractedEntity", back_populates="document", cascade="all, delete-orphan")
 
-class ExtractedEntity(Base):
+class ExtractedEntity(OrgScopedMixin, Base):
     __tablename__ = "extracted_entities"
 
     entity_id = Column(String(36), primary_key=True, default=generate_uuid)
@@ -75,7 +86,7 @@ class ExtractedEntity(Base):
 
     document = relationship("Document", back_populates="extracted_entities")
 
-class EvidenceSource(Base):
+class EvidenceSource(OrgScopedMixin, Base):
     __tablename__ = "evidence_sources"
 
     evidence_id = Column(String(36), primary_key=True, default=generate_uuid)
@@ -87,7 +98,7 @@ class EvidenceSource(Base):
     reliability_score = Column(Float, default=0.95)
     retrieved_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
-class AnalysisResult(Base):
+class AnalysisResult(OrgScopedMixin, Base):
     __tablename__ = "analysis_results"
 
     analysis_id = Column(String(36), primary_key=True, default=generate_uuid)
@@ -112,7 +123,7 @@ class AnalysisResult(Base):
     supplier = relationship("Supplier", back_populates="analysis_results")
     claims = relationship("Claim", back_populates="analysis", cascade="all, delete-orphan")
 
-class Claim(Base):
+class Claim(OrgScopedMixin, Base):
     __tablename__ = "claims"
 
     claim_id = Column(String(36), primary_key=True, default=generate_uuid)
@@ -131,7 +142,7 @@ class Claim(Base):
     analysis = relationship("AnalysisResult", back_populates="claims")
     reviewer_actions = relationship("ReviewerAction", back_populates="claim")
 
-class ReviewerAction(Base):
+class ReviewerAction(OrgScopedMixin, Base):
     __tablename__ = "reviewer_actions"
 
     review_id = Column(String(36), primary_key=True, default=generate_uuid)
@@ -143,7 +154,7 @@ class ReviewerAction(Base):
 
     claim = relationship("Claim", back_populates="reviewer_actions")
 
-class RiskReport(Base):
+class RiskReport(OrgScopedMixin, Base):
     __tablename__ = "risk_reports"
 
     report_id = Column(String(36), primary_key=True, default=generate_uuid)
@@ -158,7 +169,7 @@ class RiskReport(Base):
 
     supplier = relationship("Supplier", back_populates="risk_reports")
 
-class TenderEvaluation(Base):
+class TenderEvaluation(OrgScopedMixin, Base):
     """Persisted RFQ award decision: bids, weights and the ranked outcome are
     stored verbatim so every award recommendation is auditable afterwards."""
     __tablename__ = "tender_evaluations"
@@ -172,7 +183,7 @@ class TenderEvaluation(Base):
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
 
-class EntityRelation(Base):
+class EntityRelation(OrgScopedMixin, Base):
     __tablename__ = "entity_relations"
 
     relation_id = Column(String(36), primary_key=True, default=generate_uuid)
@@ -183,7 +194,7 @@ class EntityRelation(Base):
     evidence_id = Column(String(36), nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
-class AuditEvent(Base):
+class AuditEvent(OrgScopedMixin, Base):
     __tablename__ = "audit_events"
 
     event_id = Column(String(36), primary_key=True, default=generate_uuid)
@@ -195,7 +206,7 @@ class AuditEvent(Base):
 
     user = relationship("User", back_populates="audit_events")
 
-class PipelineJob(Base):
+class PipelineJob(OrgScopedMixin, Base):
     __tablename__ = "pipeline_jobs"
 
     job_id = Column(String(36), primary_key=True, default=generate_uuid)
@@ -210,7 +221,7 @@ class PipelineJob(Base):
 
     supplier = relationship("Supplier", back_populates="pipeline_jobs")
 
-class SupplierInvite(Base):
+class SupplierInvite(OrgScopedMixin, Base):
     __tablename__ = "supplier_invites"
 
     invite_id = Column(String(36), primary_key=True, default=generate_uuid)
@@ -224,7 +235,7 @@ class SupplierInvite(Base):
 
     supplier = relationship("Supplier", back_populates="invites")
 
-class SupplierTimeline(Base):
+class SupplierTimeline(OrgScopedMixin, Base):
     __tablename__ = "supplier_timelines"
 
     timeline_id = Column(String(36), primary_key=True, default=generate_uuid)
@@ -237,7 +248,7 @@ class SupplierTimeline(Base):
 
     supplier = relationship("Supplier", back_populates="timeline_events")
 
-class ApiKey(Base):
+class ApiKey(OrgScopedMixin, Base):
     __tablename__ = "api_keys"
 
     key_id = Column(String(36), primary_key=True, default=generate_uuid)
@@ -249,7 +260,7 @@ class ApiKey(Base):
     is_active = Column(Integer, default=1)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
-class WebhookEndpoint(Base):
+class WebhookEndpoint(OrgScopedMixin, Base):
     __tablename__ = "webhook_endpoints"
 
     endpoint_id = Column(String(36), primary_key=True, default=generate_uuid)
@@ -260,7 +271,7 @@ class WebhookEndpoint(Base):
     is_active = Column(Integer, default=1)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
-class PolicyRule(Base):
+class PolicyRule(OrgScopedMixin, Base):
     __tablename__ = "policy_rules"
 
     policy_id = Column(String(36), primary_key=True, default=generate_uuid)
@@ -271,7 +282,7 @@ class PolicyRule(Base):
     block_auto_onboard = Column(Integer, default=1)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
-class EvalBenchmarkRun(Base):
+class EvalBenchmarkRun(OrgScopedMixin, Base):
     __tablename__ = "eval_benchmark_runs"
 
     run_id = Column(String(36), primary_key=True, default=generate_uuid)

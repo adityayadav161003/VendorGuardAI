@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.security import get_current_user, require_roles
+from app.core.tenancy import get_session_org
 from app.models.entities import PipelineJob, Supplier, User
 from app.services.pipeline_service import pipeline_service, PIPELINE_STAGES
 
@@ -33,8 +34,9 @@ def start_pipeline_job(
 
     job = pipeline_service.create_job(db, supplier_id)
 
-    # Launch execution in background thread
-    background_tasks.add_task(pipeline_service.execute_pipeline, job.job_id)
+    # Launch execution in background thread; propagate the request's tenant
+    # context so the worker session is fenced to the same org.
+    background_tasks.add_task(pipeline_service.execute_pipeline, job.job_id, get_session_org(db))
 
     return {
         "job_id": job.job_id,
@@ -82,7 +84,7 @@ def retry_pipeline_job(
     if not job:
         raise HTTPException(status_code=400, detail="Job cannot be retried (must be in FAILED status)")
 
-    background_tasks.add_task(pipeline_service.execute_pipeline, job.job_id)
+    background_tasks.add_task(pipeline_service.execute_pipeline, job.job_id, get_session_org(db))
 
     return {
         "message": "Job retry initiated",

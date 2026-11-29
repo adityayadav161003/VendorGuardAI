@@ -40,6 +40,7 @@ from app.services.evidence_store import evidence_store
 from app.services.audit import record_event
 from app.services.report_pdf import build_report_pdf
 from app.core.security import get_current_user, require_roles
+from app.core.tenancy import get_session_org
 from app.services.validators import (
     validate_gstin,
     validate_pan,
@@ -611,6 +612,7 @@ def analyze_supplier_stream(
     """
     supplier = _resolve_supplier(db, supplier_id)  # auth + existence check in request thread
     supplier_id_confirmed = supplier.supplier_id
+    worker_org_id = get_session_org(db)
 
     def event_stream():
         events: "queue.Queue[Optional[Dict[str, Any]]]" = queue.Queue()
@@ -620,6 +622,9 @@ def analyze_supplier_stream(
 
         def worker():
             worker_db = SessionLocal()
+            if worker_org_id:
+                from app.core.tenancy import set_session_org
+                set_session_org(worker_db, worker_org_id)
             try:
                 s = worker_db.query(Supplier).filter(Supplier.supplier_id == supplier_id_confirmed).first()
                 if not s:

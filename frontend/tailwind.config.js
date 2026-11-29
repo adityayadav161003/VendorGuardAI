@@ -8,6 +8,16 @@ export default {
   theme: {
     extend: {
       colors: {
+        // Semantic token bridge — new work prefers these
+        accent: {
+          DEFAULT: 'var(--accent)',
+          strong: 'var(--accent-strong)',
+          soft: 'var(--accent-soft)',
+          ink: 'var(--accent-ink)',
+        },
+        success: 'var(--ok)',
+        warning: 'var(--warn)',
+        danger: 'var(--danger)',
         // VendorGuard heritage palette — olive / beige / brown with brass accents
         cream: {
           50: '#FBF8F1',
@@ -58,7 +68,9 @@ export default {
         stonewarm: { DEFAULT: '#8C8371', deep: '#6E6656' },
       },
       fontFamily: {
-        display: ['Fraunces Variable', 'Fraunces', 'Georgia', 'serif'],
+        // ONE variable sans everywhere — `font-display` kept as a class name
+        // for legacy components, now mapping to Inter (v2 design system).
+        display: ['Inter Variable', 'Inter', '-apple-system', 'Segoe UI', 'sans-serif'],
         body: ['Inter Variable', 'Inter', '-apple-system', 'Segoe UI', 'sans-serif'],
         sans: ['Inter Variable', 'Inter', '-apple-system', 'Segoe UI', 'sans-serif'],
       },

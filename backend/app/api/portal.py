@@ -110,6 +110,11 @@ def get_portal_invite_details(token: str, db: Session = Depends(get_db)):
     if not supplier:
         raise HTTPException(status_code=404, detail="Associated supplier record not found.")
 
+    # The token grants scoped access to the supplier's workspace: bind the org
+    # so subsequent reads (existing documents) stay inside that tenant.
+    from app.core.tenancy import set_session_org
+    set_session_org(db, supplier.org_id)
+
     # Check existing documents uploaded
     existing_docs = (
         db.query(Document)
@@ -160,6 +165,12 @@ async def portal_upload_document(
     supplier = db.query(Supplier).filter(Supplier.supplier_id == invite.supplier_id).first()
     if not supplier:
         raise HTTPException(status_code=404, detail="Supplier not found.")
+
+    # The token grants scoped access to the supplier's workspace: bind the org
+    # so the uploaded document, timeline entry and audit event are stamped
+    # into the right tenant.
+    from app.core.tenancy import set_session_org
+    set_session_org(db, supplier.org_id)
 
     content = await file.read()
     filename = file.filename or "upload.dat"

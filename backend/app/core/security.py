@@ -63,6 +63,7 @@ def create_access_token(user: User) -> str:
         "email": user.email,
         "role": user.role,
         "name": user.name,
+        "org_id": user.org_id,
         "iat": int(time.time()),
         "exp": int(time.time()) + settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
     }
@@ -148,7 +149,21 @@ def get_current_user(
     user = db.query(User).filter(User.user_id == payload["sub"]).first()
     if not user:
         raise HTTPException(status_code=401, detail="User account no longer exists.")
+    _bind_org_context(db, user)
     return user
+
+
+def _bind_org_context(db: Session, user: User) -> None:
+    """Attach the user's org to the request session so the tenancy guard
+    scopes every subsequent read and stamps every write (see core/tenancy.py).
+    Legacy rows predating the migration are backfilled to their named org."""
+    if not user.org_id:
+        from app.core.tenancy import ensure_org, set_session_org
+        user.org_id, _ = ensure_org(db, user.organization or "VendorGuard")
+        db.commit()
+        db.refresh(user)
+    from app.core.tenancy import set_session_org
+    set_session_org(db, user.org_id)
 
 
 def require_roles(*allowed_roles: str):

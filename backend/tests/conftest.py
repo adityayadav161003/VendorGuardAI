@@ -16,17 +16,20 @@ TEST_PASSWORD = "TestPass@123"
 def _ensure_user(email: str, role: str):
     from app.core.database import SessionLocal
     from app.core.security import hash_password
+    from app.core.tenancy import ensure_org
     from app.models.entities import User
 
     import app.main  # noqa: F401  (triggers init_db so tables exist before seeding)
     db = SessionLocal()
     user = db.query(User).filter(User.email == email).first()
     if not user:
+        org_id, org_name = ensure_org(db, "TestOrg")
         user = User(
             name=f"{role} Tester",
             email=email,
             role=role,
-            organization="TestOrg",
+            org_id=org_id,
+            organization=org_name,
             password_hash=hash_password(TEST_PASSWORD),
         )
         db.add(user)
