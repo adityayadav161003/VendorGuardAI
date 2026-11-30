@@ -1,4 +1,7 @@
+from pathlib import Path
 from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 import uuid as _uuid
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
@@ -54,16 +57,30 @@ def health_check():
         "version": settings.VERSION
     }
 
-@app.get("/")
-def root():
-    return {
-        "message": f"Welcome to {settings.PROJECT_NAME} API. Visit /docs for OpenAPI documentation.",
-        "version": settings.VERSION,
-        "endpoints": {
-            "auth": f"{settings.API_V1_STR}/auth/login",
-            "suppliers": f"{settings.API_V1_STR}/suppliers",
-            "claims": f"{settings.API_V1_STR}/claims",
-            "chat": f"{settings.API_V1_STR}/chat",
-            "docs": "/docs"
+STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+
+if STATIC_DIR.is_dir():
+    assets_dir = STATIC_DIR / "assets"
+    if assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_spa(full_path: str):
+        candidate = (STATIC_DIR / full_path).resolve()
+        if full_path and candidate.is_file() and STATIC_DIR in candidate.parents:
+            return FileResponse(str(candidate))
+        return FileResponse(str(STATIC_DIR / "index.html"))
+else:
+    @app.get("/")
+    def root():
+        return {
+            "message": f"Welcome to {settings.PROJECT_NAME} API. Visit /docs for OpenAPI documentation.",
+            "version": settings.VERSION,
+            "endpoints": {
+                "auth": f"{settings.API_V1_STR}/auth/login",
+                "suppliers": f"{settings.API_V1_STR}/suppliers",
+                "claims": f"{settings.API_V1_STR}/claims",
+                "chat": f"{settings.API_V1_STR}/chat",
+                "docs": "/docs"
+            }
         }
-    }
