@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db, SessionLocal
 from app.models.entities import (
     Supplier, Document, ExtractedEntity, AnalysisResult, Claim,
-    EvidenceSource, RiskReport, ReviewerAction,
+    EvidenceSource, RiskReport, ReviewerAction, User,
 )
 from app.schemas.analysis import (
     AnalysisReportResponse,
