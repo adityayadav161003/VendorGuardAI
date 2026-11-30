@@ -9,3 +9,5 @@ frontend/dist
 backend/vendorguard.db
 backend/data/uploads/*
 .env
+
+

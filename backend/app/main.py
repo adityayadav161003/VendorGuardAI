@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse
@@ -41,7 +42,8 @@ async def security_headers(request: Request, call_next):
     request_id = request.headers.get("X-Request-ID") or _uuid.uuid4().hex[:16]
     response.headers["X-Request-ID"] = request_id
     response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["X-Frame-Options"] = "DENY"
+    if not os.getenv("SPACE_ID"):
+        response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Cache-Control"] = "no-store"
     return response

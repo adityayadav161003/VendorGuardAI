@@ -1,3 +1,13 @@
+---
+title: VendorGuard AI
+emoji: 🛡️
+colorFrom: blue
+colorTo: indigo
+sdk: gradio
+app_file: app.py
+pinned: false
+---
+
 # VendorGuard AI 🛡️
 
 > **Evidence-Grounded Supplier Verification, Predictive Risk Intelligence & AI Reliability Platform**  
