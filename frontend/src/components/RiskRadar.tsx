@@ -19,9 +19,9 @@ export const RiskRadar: React.FC<RiskRadarProps> = ({ breakdown, onSelectVector 
 
   const barColor = (score: number | null) => {
     if (score === null) return 'bg-sand-300';
-    return score >= 80 ? 'bg-gradient-to-r from-olive-500 to-olive-600'
-      : score >= 60 ? 'bg-gradient-to-r from-brass to-gold'
-      : 'bg-gradient-to-r from-terracotta to-terracotta-deep';
+    return score >= 80 ? 'bg-gradient-to-r from-emerald-500 to-emerald-400'
+      : score >= 60 ? 'bg-gradient-to-r from-amber-500 to-amber-400'
+      : 'bg-gradient-to-r from-rose-500 to-rose-400';
   };
 
   return (

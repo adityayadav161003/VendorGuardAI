@@ -20,6 +20,7 @@ interface FindingsListProps {
 export const FindingsList: React.FC<FindingsListProps> = ({ findings, onStatusChange }) => {
   // Local state for interactive status overrides
   const [findingStatuses, setFindingStatuses] = useState<Record<string, 'OPEN' | 'REVIEWED' | 'WAIVED'>>({});
+  const [showAllSignals, setShowAllSignals] = useState(false);
 
   const getStatus = (finding: KeyFinding): 'OPEN' | 'REVIEWED' | 'WAIVED' => {
     return findingStatuses[finding.id] || finding.status || 'OPEN';
@@ -79,10 +80,10 @@ export const FindingsList: React.FC<FindingsListProps> = ({ findings, onStatusCh
                 key={item.id || idx}
                 className={`p-4 rounded-xl border transition-all duration-200 animate-rise ${
                   currentStatus === 'WAIVED'
-                    ? 'border-cream-300 bg-cream-100/50 opacity-60'
+                    ? 'border-[var(--border-subtle)] bg-[var(--surface-2)]/40 opacity-60'
                     : isDanger
-                    ? 'border-terracotta/40 bg-[#FDF2EE]'
-                    : 'border-brass/40 bg-[#FDF9ED]'
+                    ? 'border-terracotta/45 bg-terracotta/10'
+                    : 'border-brass/45 bg-brass/10'
                 }`}
                 style={{ animationDelay: `${idx * 0.05}s` }}
               >
@@ -194,13 +195,24 @@ export const FindingsList: React.FC<FindingsListProps> = ({ findings, onStatusCh
 
       {/* ── Section 2: General Statutory & Expiry Findings ── */}
       {generalFindings.length > 0 && (
-        <div className="pt-4 border-t border-cream-300 space-y-2.5">
-          <span className="section-label block">Additional Risk & Regulatory Signals</span>
+        <div className="pt-4 border-t border-[var(--border-subtle)] space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="section-label">Additional Risk & Regulatory Signals ({generalFindings.length})</span>
+            {generalFindings.length > 2 && (
+              <button
+                type="button"
+                onClick={() => setShowAllSignals(v => !v)}
+                className="text-[11px] font-medium text-brass-light hover:underline"
+              >
+                {showAllSignals ? 'Show fewer' : `Show all (${generalFindings.length})`}
+              </button>
+            )}
+          </div>
           <div className="space-y-2">
-            {generalFindings.map((finding, idx) => (
+            {(showAllSignals ? generalFindings : generalFindings.slice(0, 2)).map((finding, idx) => (
               <div
                 key={finding.id || idx}
-                className="p-3 rounded-xl border border-cream-300 bg-cream-100/60 text-xs flex items-start gap-2.5"
+                className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-2)]/50 text-xs flex items-start gap-2.5"
               >
                 {finding.severity === 'danger' ? (
                   <AlertOctagon className="w-4 h-4 text-terracotta shrink-0 mt-0.5" />

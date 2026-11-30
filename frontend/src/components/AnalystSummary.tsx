@@ -34,6 +34,7 @@ export const AnalystSummary: React.FC<AnalystSummaryProps> = ({ report, onReview
   const [selectedClaim, setSelectedClaim] = useState<ClaimVerification | null>(null);
   const [filter, setFilter] = useState<'ALL' | 'SUPPORTED' | 'CONTRADICTED' | 'INSUFFICIENT_EVIDENCE'>('ALL');
   const [reviewBusy, setReviewBusy] = useState(false);
+  const [showClaims, setShowClaims] = useState(false);
 
   const verifiedCount = report.claims.filter(c => c.status === 'SUPPORTED').length;
   const contradictedCount = report.claims.filter(c => c.status === 'CONTRADICTED').length;
@@ -114,12 +115,21 @@ export const AnalystSummary: React.FC<AnalystSummaryProps> = ({ report, onReview
       {/* ── Claim Deconstruction ──────────────────────────── */}
       <div>
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-3">
-          <span className="section-label">Verifiable Claim Deconstruction</span>
+          <div className="flex items-center gap-3">
+            <span className="section-label">Verifiable Claim Deconstruction</span>
+            <button
+              type="button"
+              onClick={() => setShowClaims(v => !v)}
+              className="px-2.5 py-1 rounded-lg text-xs font-medium border border-[var(--border-subtle)] bg-[var(--surface-2)] hover:bg-[var(--surface-3)] text-espresso transition-colors cursor-pointer"
+            >
+              {showClaims ? 'Hide Details' : `Inspect Claims (${report.claims.length})`}
+            </button>
+          </div>
 
           {/* Filter Pills */}
           <div className="flex items-center gap-1.5 flex-wrap">
             <button
-              onClick={() => setFilter('ALL')}
+              onClick={() => { setFilter('ALL'); setShowClaims(true); }}
               className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                 filter === 'ALL'
                   ? 'bg-espresso text-cream-50'
@@ -129,7 +139,7 @@ export const AnalystSummary: React.FC<AnalystSummaryProps> = ({ report, onReview
               All ({report.claims.length})
             </button>
             <button
-              onClick={() => setFilter('SUPPORTED')}
+              onClick={() => { setFilter('SUPPORTED'); setShowClaims(true); }}
               className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                 filter === 'SUPPORTED'
                   ? 'bg-olive-700 text-cream-50'
@@ -139,7 +149,7 @@ export const AnalystSummary: React.FC<AnalystSummaryProps> = ({ report, onReview
               Supported ({verifiedCount})
             </button>
             <button
-              onClick={() => setFilter('CONTRADICTED')}
+              onClick={() => { setFilter('CONTRADICTED'); setShowClaims(true); }}
               className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                 filter === 'CONTRADICTED'
                   ? 'bg-terracotta text-cream-50'
@@ -149,7 +159,7 @@ export const AnalystSummary: React.FC<AnalystSummaryProps> = ({ report, onReview
               Contradicted ({contradictedCount})
             </button>
             <button
-              onClick={() => setFilter('INSUFFICIENT_EVIDENCE')}
+              onClick={() => { setFilter('INSUFFICIENT_EVIDENCE'); setShowClaims(true); }}
               className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                 filter === 'INSUFFICIENT_EVIDENCE'
                   ? 'bg-gold-deep text-cream-50'
@@ -161,6 +171,8 @@ export const AnalystSummary: React.FC<AnalystSummaryProps> = ({ report, onReview
           </div>
         </div>
 
+        {showClaims && (
+        <>
         {/* Claims List */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {filteredClaims.map((claim, idx) => {
@@ -286,6 +298,8 @@ export const AnalystSummary: React.FC<AnalystSummaryProps> = ({ report, onReview
               )}
             </div>
           </div>
+        )}
+        </>
         )}
       </div>
     </div>

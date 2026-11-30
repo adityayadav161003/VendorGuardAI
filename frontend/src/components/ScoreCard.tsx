@@ -129,8 +129,8 @@ export const ScoreCard: React.FC<ScoreCardProps> = ({ report, onOpenVectorAudit 
             </div>
 
             {report.provisional_reason && (
-              <p className="mt-2 text-xs text-terracotta-deep bg-[#FDF0ED] border border-terracotta/30 rounded-lg px-2.5 py-1.5 max-w-xl">
-                <strong>Provisional Notice:</strong> {report.provisional_reason}
+              <p className="mt-2.5 text-xs text-espresso bg-terracotta/15 border border-terracotta/40 rounded-lg px-3 py-2 max-w-xl">
+                <strong className="text-terracotta">Provisional Notice:</strong> {report.provisional_reason}
               </p>
             )}
           </div>
