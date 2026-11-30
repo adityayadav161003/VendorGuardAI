@@ -73,10 +73,10 @@ export const SupplierActionBar: React.FC<SupplierActionBarProps> = ({
           <Building2 className="w-5 h-5 text-cream-100" />
         </div>
 
-        <div className="relative flex-1 sm:w-80" ref={searchRef}>
-          <div className="flex items-center justify-between">
-            <span className="section-label">Active Supplier Review</span>
-            <span className="text-[10px] text-stonewarm font-mono">press / to search</span>
+        <div className="relative flex-1 min-w-0 sm:w-80" ref={searchRef}>
+          <div className="flex items-center justify-between gap-2">
+            <span className="section-label truncate">Active Supplier Review</span>
+            <span className="hidden sm:inline text-[10px] text-stonewarm font-mono shrink-0">press / to search</span>
           </div>
 
           <button

@@ -102,7 +102,7 @@ export const LandingPage: React.FC<{ onEnter: () => void }> = ({ onEnter }) => {
   const go = () => { onEnter(); };
 
   return (
-    <div ref={pageRef} className="bg-[var(--surface-0)] text-espresso selection:bg-olive-600 selection:text-cream-50">
+    <div ref={pageRef} className="overflow-x-hidden w-full bg-[var(--surface-0)] text-espresso selection:bg-olive-600 selection:text-cream-50">
       <LandingNav condensed={navCondensed} onEnter={go} />
       <Hero onEnter={go} />
       <TheProblem />
@@ -128,13 +128,13 @@ const LandingNav: React.FC<{ condensed: boolean; onEnter: () => void }> = ({ con
     className="fixed top-0 inset-x-0 z-50 glass-dark transition-all duration-300"
     style={{ background: condensed ? 'rgba(11,13,10,0.82)' : 'rgba(11,13,10,0.55)' }}
   >
-    <div className={`max-w-[1200px] mx-auto px-6 flex items-center justify-between transition-all duration-300 ${condensed ? 'py-2.5' : 'py-4'}`}>
-      <div className="flex items-center gap-2.5">
-        <Crest className={condensed ? 'w-8 h-8' : 'w-10 h-10'} />
-        <span className="font-display text-lg font-semibold text-cream-100 tracking-tight">VendorGuard</span>
-        <span className="text-[9px] font-bold tracking-[0.22em] px-1.5 py-0.5 rounded border border-brass/60 text-brass-light">AI</span>
+    <div className={`max-w-[1200px] mx-auto px-4 sm:px-6 flex items-center justify-between gap-2 transition-all duration-300 ${condensed ? 'py-2.5' : 'py-4'}`}>
+      <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+        <Crest className={condensed ? 'w-8 h-8 shrink-0' : 'w-9 h-9 sm:w-10 sm:h-10 shrink-0'} />
+        <span className="font-display text-base sm:text-lg font-semibold text-cream-100 tracking-tight truncate">VendorGuard</span>
+        <span className="text-[9px] font-bold tracking-[0.22em] px-1.5 py-0.5 rounded border border-brass/60 text-brass-light shrink-0">AI</span>
       </div>
-      <button onClick={onEnter} className="btn-primary !rounded-full">
+      <button onClick={onEnter} className="btn-primary !rounded-full whitespace-nowrap shrink-0 !px-4 sm:!px-6 !py-2 !text-xs sm:!text-sm">
         Start verifying <ArrowRight className="w-4 h-4" />
       </button>
     </div>
@@ -291,13 +291,13 @@ const TheProblem: React.FC = () => {
         </h2>
 
         {/* scattered documents */}
-        <div className="relative w-full max-w-3xl h-64">
+        <div className="relative w-full max-w-3xl h-64 overflow-hidden">
           {DEMO_DOCS.map((doc, i) => {
             const scatterX = (i - 2) * 130;
             return (
               <motion.div
                 key={i}
-                className="absolute left-1/2 top-1/2 w-40"
+                className="absolute left-1/2 top-1/2 w-32 sm:w-40"
                 style={{ x: '-50%', y: '-50%' }}
                 animate={{ opacity: 1 }}
               >

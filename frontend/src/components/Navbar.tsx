@@ -47,7 +47,7 @@ export const Navbar: React.FC<NavbarProps> = ({ activeTab, setActiveTab, onOpenS
               <span className="font-display text-xl font-semibold tracking-tight text-cream-100">VendorGuard</span>
               <span className="text-[10px] font-bold tracking-[0.22em] px-2 py-0.5 rounded-full border border-brass/60 text-brass-light">AI</span>
             </div>
-            <p className="text-[10.5px] text-cream-300/60 tracking-wide font-body">
+            <p className="hidden sm:block text-[10.5px] text-cream-300/60 tracking-wide font-body">
               Verify the Supplier. Verify the Evidence. Verify the AI.
             </p>
           </div>
@@ -62,7 +62,7 @@ export const Navbar: React.FC<NavbarProps> = ({ activeTab, setActiveTab, onOpenS
                 <button
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`relative px-3 py-1.5 rounded-lg text-xs font-medium transition-colors duration-200 cursor-pointer ${
+                  className={`relative px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors duration-200 cursor-pointer ${
                     isActive
                       ? 'text-cream-50 font-semibold'
                       : 'text-cream-300/70 hover:text-cream-100 hover:bg-white/[0.06]'
