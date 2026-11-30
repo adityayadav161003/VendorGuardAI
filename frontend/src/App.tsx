@@ -10,10 +10,22 @@ import { Loader2 } from 'lucide-react';
 
 function AuthenticatedApp() {
   const { user, loading } = useAuth();
-  const [activeTab, setActiveTab] = useState<string>('dashboard');
+  const [activeTab, setActiveTabState] = useState<string>(
+    () => sessionStorage.getItem('vg_active_tab') || 'dashboard'
+  );
+  const setActiveTab = (tab: string) => {
+    sessionStorage.setItem('vg_active_tab', tab);
+    setActiveTabState(tab);
+  };
   const [portalToken, setPortalToken] = useState<string | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
-  const [publicView, setPublicView] = useState<'landing' | 'auth'>('landing');
+  const [publicView, setPublicViewState] = useState<'landing' | 'auth'>(
+    () => (sessionStorage.getItem('vg_public_view') as 'landing' | 'auth') || 'landing'
+  );
+  const setPublicView = (v: 'landing' | 'auth') => {
+    sessionStorage.setItem('vg_public_view', v);
+    setPublicViewState(v);
+  };
 
   useEffect(() => {
     // Check for tokenized supplier portal URL

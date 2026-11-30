@@ -25,7 +25,13 @@ interface DashboardProps {
 
 export const Dashboard: React.FC<DashboardProps> = ({ activeTab }) => {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
-  const [selectedSupplierId, setSelectedSupplierId] = useState<string>('sup-abc-pkg-001');
+  const [selectedSupplierId, setSelectedSupplierIdState] = useState<string>(
+    () => localStorage.getItem('vg_selected_supplier') || 'sup-abc-pkg-001'
+  );
+  const setSelectedSupplierId = useCallback((id: string) => {
+    localStorage.setItem('vg_selected_supplier', id);
+    setSelectedSupplierIdState(id);
+  }, []);
   const [report, setReport] = useState<AnalysisReport | null>(null);
   const [graphData, setGraphData] = useState<GraphPayload | null>(null);
   const [alerts, setAlerts] = useState<SupplierAlert[]>([]);
@@ -48,13 +54,24 @@ export const Dashboard: React.FC<DashboardProps> = ({ activeTab }) => {
   const loadData = useCallback(async (supplierId: string) => {
     setLoading(true);
     try {
-      const [sups, rep, graph, alrts] = await Promise.all([
-        api.getSuppliers(),
-        api.getAnalysisReport(supplierId),
-        api.getRelationshipGraph(supplierId),
-        api.getAlerts(supplierId).catch(() => []),
-      ]);
+      const sups = await api.getSuppliers();
       setSuppliers(sups);
+      if (sups.length === 0) {
+        setReport(null);
+        setGraphData(null);
+        setAlerts([]);
+        return;
+      }
+      const hasTarget = sups.some(s => s.supplier_id === supplierId);
+      const targetId = hasTarget ? supplierId : sups[0].supplier_id;
+      if (!hasTarget) {
+        setSelectedSupplierId(targetId);
+      }
+      const [rep, graph, alrts] = await Promise.all([
+        api.getAnalysisReport(targetId).catch(() => null),
+        api.getRelationshipGraph(targetId).catch(() => null),
+        api.getAlerts(targetId).catch(() => []),
+      ]);
       setReport(rep);
       setGraphData(graph);
       setAlerts(alrts);
@@ -63,7 +80,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ activeTab }) => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [setSelectedSupplierId]);
 
   useEffect(() => {
     loadData(selectedSupplierId);
@@ -223,6 +240,34 @@ export const Dashboard: React.FC<DashboardProps> = ({ activeTab }) => {
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <div className="card-premium p-6 h-64 bg-cream-100/70" />
               <div className="card-premium p-6 h-64 bg-cream-100/70" />
+            </div>
+          </div>
+        )}
+
+        {/* ── Empty State when no suppliers or report yet ──── */}
+        {!loading && (!report || suppliers.length === 0) && (
+          <div className="card-premium p-10 text-center space-y-4">
+            <h3 className="font-display text-xl font-semibold text-espresso">
+              {suppliers.length === 0 ? 'No suppliers in this workspace yet' : 'Select a supplier or run analysis'}
+            </h3>
+            <p className="text-xs text-stonewarm max-w-md mx-auto">
+              Create your first supplier profile and upload statutory documents (GST, PAN, Bank Cheque, ISO) to generate an evidence-grounded trust report.
+            </p>
+            <div className="flex items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => setShowCreateForm(true)}
+                className="btn-primary !text-xs inline-flex items-center gap-1.5"
+              >
+                <Plus className="w-3.5 h-3.5" /> New Supplier
+              </button>
+              <button
+                type="button"
+                onClick={() => loadData(selectedSupplierId)}
+                className="btn-secondary !text-xs inline-flex items-center gap-1.5"
+              >
+                <RefreshCw className="w-3.5 h-3.5" /> Retry
+              </button>
             </div>
           </div>
         )}
