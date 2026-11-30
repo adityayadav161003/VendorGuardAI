@@ -14,7 +14,9 @@ class Settings(BaseModel):
     UPLOADS_DIR: Path = DATA_DIR / "uploads"
     FIXTURES_DIR: Path = DATA_DIR / "fixtures"
 
-    DATABASE_URL: str = os.getenv("DATABASE_URL", f"sqlite:///{BASE_DIR}/vendorguard.db")
+    DATABASE_URL: str = os.getenv("DATABASE_URL", f"sqlite:///{BASE_DIR}/vendorguard.db").replace(
+        "postgres://", "postgresql://", 1
+    )
 
     # Model & Risk Thresholds
     RISK_THRESHOLD_HIGH: float = 75.0
