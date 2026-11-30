@@ -67,14 +67,27 @@ export const Dashboard: React.FC<DashboardProps> = ({ activeTab }) => {
       if (!hasTarget) {
         setSelectedSupplierId(targetId);
       }
-      const [rep, graph, alrts] = await Promise.all([
+      const [rep, graph] = await Promise.all([
         api.getAnalysisReport(targetId).catch(() => null),
         api.getRelationshipGraph(targetId).catch(() => null),
-        api.getAlerts(targetId).catch(() => []),
       ]);
       setReport(rep);
       setGraphData(graph);
-      setAlerts(alrts);
+      if (rep) {
+        setAlerts(
+          rep.key_findings
+            .filter(f => f.severity === 'warning' || f.severity === 'danger')
+            .map(f => ({
+              severity: f.severity as SupplierAlert['severity'],
+              category: f.category,
+              message: f.message,
+              source_reference: f.source_reference,
+              generated_at: rep.generated_at,
+            }))
+        );
+      } else {
+        setAlerts([]);
+      }
     } catch (err) {
       console.error('Failed to load dashboard data:', err);
     } finally {
