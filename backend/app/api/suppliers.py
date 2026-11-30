@@ -1,11 +1,13 @@
-from typing import List
+from typing import List, Optional
 from datetime import datetime
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Query
 from sqlalchemy.orm import Session
 from app.core.database import get_db
-from app.models.entities import Supplier
+from app.models.entities import Supplier, Document, ExtractedEntity, EvidenceSource
 from app.schemas.supplier import SupplierCreate, SupplierResponse, SupplierUpdate
 from app.services.audit import record_event
+from app.services.evidence_store import stable_evidence_id
+from app.services.registry_lookup import verify_ifsc_live
 from app.core.security import get_current_user, require_roles
 from app.models.entities import User
 from data.fixtures.demo_data import DEMO_SUPPLIERS
@@ -113,3 +115,55 @@ def update_supplier(
     record_event(db, "SUPPLIER_UPDATED", supplier_id, user_id=reviewer.user_id, details={"changed_fields": sorted(changes.keys())})
     db.commit()
     return supplier
+
+
+@router.post("/{supplier_id}/verify-ifsc")
+def verify_supplier_ifsc(
+    supplier_id: str,
+    ifsc: Optional[str] = Query(default=None, description="IFSC code to verify; defaults to extracted IFSC on file"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Verifies a supplier's IFSC code via Razorpay's public IFSC API and records provenance."""
+    supplier = db.query(Supplier).filter(Supplier.supplier_id == supplier_id).first()
+    if not supplier:
+        raise HTTPException(status_code=404, detail="Supplier not found")
+
+    target_ifsc = (ifsc or "").strip().upper()
+    if not target_ifsc:
+        ent = (
+            db.query(ExtractedEntity)
+            .join(Document, ExtractedEntity.document_id == Document.document_id)
+            .filter(Document.supplier_id == supplier_id, ExtractedEntity.entity_type == "IFSC")
+            .order_by(ExtractedEntity.created_at.desc())
+            .first()
+        )
+        if not ent:
+            raise HTTPException(status_code=422, detail="No IFSC code provided or extracted for this supplier.")
+        target_ifsc = ent.entity_value.strip().upper()
+
+    result = verify_ifsc_live(target_ifsc)
+    evidence_id = None
+    if result.get("verified") is not None:
+        evidence_id = stable_evidence_id("ev-ifsc", supplier_id, target_ifsc)
+        existing = db.query(EvidenceSource).filter(EvidenceSource.evidence_id == evidence_id).first()
+        if not existing:
+            db.add(EvidenceSource(
+                evidence_id=evidence_id,
+                supplier_id=supplier_id,
+                source_type="EXTERNAL_REGISTRY",
+                title=f"IFSC Directory Lookup ({target_ifsc})",
+                url=result.get("url"),
+                snippet=result.get("snippet", ""),
+                reliability_score=0.95 if result["verified"] else 0.90,
+            ))
+        record_event(
+            db,
+            "REGISTRY_IFSC_CHECKED",
+            supplier_id,
+            user_id=current_user.user_id,
+            details={"ifsc": target_ifsc, "verified": result["verified"]},
+        )
+        db.commit()
+
+    return {**result, "supplier_id": supplier_id, "evidence_id": evidence_id}
