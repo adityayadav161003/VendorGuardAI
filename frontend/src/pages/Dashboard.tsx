@@ -17,7 +17,42 @@ import { PortalInviteModal } from '../components/PortalInviteModal';
 import { KeyboardShortcutsModal } from '../components/KeyboardShortcutsModal';
 import { api } from '../services/api';
 import { Supplier, AnalysisReport, GraphPayload, SupplierAlert } from '../types';
-import { Plus, X, Loader2, RefreshCw, FileText, CheckCircle2 } from 'lucide-react';
+import { Plus, X, Loader2, RefreshCw, FileText, CheckCircle2, Info } from 'lucide-react';
+
+const TAB_GUIDE: Record<string, { title: string; simple: string }> = {
+  dashboard: {
+    title: 'Overview (Main Report Card)',
+    simple: 'See right away if this company is safe to work with, their score out of 100, and any mistakes across their papers.',
+  },
+  conflicts_docs: {
+    title: 'Documents & Pipeline (Upload Files)',
+    simple: 'Upload PDFs or photos of certificates (GST, PAN, Bank Cheque, ISO) here so the system can read and check them automatically.',
+  },
+  graph: {
+    title: 'Network Graph (Connection Map)',
+    simple: 'A visual web showing how this company is connected to its owners, bank accounts, and sister companies.',
+  },
+  chat: {
+    title: 'AI Analyst (Ask Questions)',
+    simple: 'Ask any question about this supplier in plain English and get answers backed by exact lines from their documents.',
+  },
+  compare: {
+    title: 'Tender Compare (Side-by-Side)',
+    simple: 'Put multiple suppliers next to each other to compare scores and pick the safest one.',
+  },
+  monitoring: {
+    title: 'Watchlist & Feed (Expiry Alarm)',
+    simple: 'Keeps watch on certificate expiry dates and logs every check or update made to this supplier.',
+  },
+  portfolio: {
+    title: 'Portfolio Intel (All Suppliers)',
+    simple: 'A big-picture scoreboard showing how healthy all your suppliers are together.',
+  },
+  settings: {
+    title: 'Settings (Admin Controls)',
+    simple: 'Manage team members, run accuracy checks, and connect external apps.',
+  },
+};
 
 interface DashboardProps {
   activeTab: string;
@@ -235,6 +270,17 @@ export const Dashboard: React.FC<DashboardProps> = ({ activeTab }) => {
                 {creating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
                 <span>{creating ? 'Creating Profile…' : 'Create Supplier Profile'}</span>
               </button>
+            </div>
+          </div>
+        )}
+
+        {/* ── Simple Plain-English Guide for Each Tab ────── */}
+        {TAB_GUIDE[activeTab] && (
+          <div className="px-4 py-2.5 rounded-xl bg-[var(--surface-2)]/70 border border-[var(--border-subtle)] flex items-center gap-2.5 text-xs">
+            <Info className="w-4 h-4 text-olive-500 shrink-0" />
+            <div className="text-stonewarm">
+              <strong className="text-espresso">{TAB_GUIDE[activeTab].title}:</strong>{' '}
+              {TAB_GUIDE[activeTab].simple}
             </div>
           </div>
         )}

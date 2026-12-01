@@ -19,19 +19,19 @@ interface NavbarProps {
 }
 
 const BASE_TABS = [
-  { id: 'dashboard', label: 'Overview' },
-  { id: 'conflicts_docs', label: 'Documents & Pipeline' },
-  { id: 'graph', label: 'Network Graph' },
-  { id: 'chat', label: 'AI Analyst' },
-  { id: 'compare', label: 'Tender Compare' },
-  { id: 'monitoring', label: 'Watchlist & Feed' },
-  { id: 'portfolio', label: 'Portfolio Intel' },
+  { id: 'dashboard', label: 'Overview', hint: 'Main report card: trust score and mismatches' },
+  { id: 'conflicts_docs', label: 'Documents & Pipeline', hint: 'Upload GST, PAN, Bank, and ISO files' },
+  { id: 'graph', label: 'Network Graph', hint: 'See links between directors and companies' },
+  { id: 'chat', label: 'AI Analyst', hint: 'Ask questions and get answers with proof' },
+  { id: 'compare', label: 'Tender Compare', hint: 'Compare suppliers side by side' },
+  { id: 'monitoring', label: 'Watchlist & Feed', hint: 'Track expiring certificates and activity' },
+  { id: 'portfolio', label: 'Portfolio Intel', hint: 'Big-picture health of all suppliers' },
 ];
 
 export const Navbar: React.FC<NavbarProps> = ({ activeTab, setActiveTab, onOpenShortcuts }) => {
   const { user, logout } = useAuth();
   const TABS = user?.role === 'admin'
-    ? [...BASE_TABS, { id: 'settings', label: 'Settings' }]
+    ? [...BASE_TABS, { id: 'settings', label: 'Settings', hint: 'Manage users, tests, and integrations' }]
     : BASE_TABS;
   const [theme, setTheme] = useState<Theme>(() => getStoredTheme());
   const onToggleTheme = () => setTheme(toggleTheme());
@@ -44,10 +44,10 @@ export const Navbar: React.FC<NavbarProps> = ({ activeTab, setActiveTab, onOpenS
           <Crest className="w-10 h-10 drop-shadow-[0_2px_6px_rgba(185,151,91,0.35)]" />
           <div>
             <div className="flex items-center gap-2">
-              <span className="font-display text-xl font-semibold tracking-tight text-cream-100">VendorGuard</span>
-              <span className="text-[10px] font-bold tracking-[0.22em] px-2 py-0.5 rounded-full border border-brass/60 text-brass-light">AI</span>
+              <span className="font-display text-xl font-semibold tracking-tight text-espresso">VendorGuard</span>
+              <span className="text-[10px] font-bold tracking-[0.22em] px-2 py-0.5 rounded-full border border-brass/60 text-brass-deep">AI</span>
             </div>
-            <p className="hidden sm:block text-[10.5px] text-cream-300/60 tracking-wide font-body">
+            <p className="hidden sm:block text-[10.5px] text-stonewarm tracking-wide font-body">
               Verify the Supplier. Verify the Evidence. Verify the AI.
             </p>
           </div>
@@ -61,11 +61,12 @@ export const Navbar: React.FC<NavbarProps> = ({ activeTab, setActiveTab, onOpenS
               return (
                 <button
                   key={tab.id}
+                  title={tab.hint}
                   onClick={() => setActiveTab(tab.id)}
                   className={`relative px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors duration-200 cursor-pointer ${
                     isActive
                       ? 'text-cream-50 font-semibold'
-                      : 'text-cream-300/70 hover:text-cream-100 hover:bg-white/[0.06]'
+                      : 'text-stonewarm hover:text-espresso hover:bg-[var(--surface-2)]'
                   }`}
                 >
                   {isActive && (
@@ -85,7 +86,7 @@ export const Navbar: React.FC<NavbarProps> = ({ activeTab, setActiveTab, onOpenS
             <button
               onClick={onToggleTheme}
               title={theme === 'dark' ? 'Switch to light' : 'Switch to dark'}
-              className="glass-chip px-2 py-1.5 text-cream-300/80 hover:text-cream-100 transition-colors cursor-pointer"
+              className="glass-chip px-2 py-1.5 text-stonewarm hover:text-espresso transition-colors cursor-pointer"
             >
               {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
@@ -93,7 +94,7 @@ export const Navbar: React.FC<NavbarProps> = ({ activeTab, setActiveTab, onOpenS
               <button
                 onClick={onOpenShortcuts}
                 title="Keyboard Shortcuts (?)"
-                className="glass-chip px-2.5 py-1.5 text-cream-300/70 hover:text-cream-100 text-xs font-mono transition-colors cursor-pointer"
+                className="glass-chip px-2.5 py-1.5 text-stonewarm hover:text-espresso text-xs font-mono transition-colors cursor-pointer"
               >
                 ?
               </button>
@@ -102,13 +103,13 @@ export const Navbar: React.FC<NavbarProps> = ({ activeTab, setActiveTab, onOpenS
             {user && (
               <div className="glass-chip flex items-center gap-2.5 pl-3 pr-1.5 py-1.5">
                 <div className="text-right leading-tight">
-                  <div className="text-[11.5px] font-semibold text-cream-100">{user.name}</div>
-                  <div className="text-[10px] text-brass-light tracking-wide">{ROLE_LABELS[user.role] || user.role}</div>
+                  <div className="text-[11.5px] font-semibold text-espresso">{user.name}</div>
+                  <div className="text-[10px] text-brass-deep tracking-wide">{ROLE_LABELS[user.role] || user.role}</div>
                 </div>
                 <button
                   onClick={logout}
                   title="Sign out"
-                  className="p-1.5 rounded-lg text-cream-300/70 hover:text-cream-50 hover:bg-terracotta/30 transition-colors duration-200 cursor-pointer"
+                  className="p-1.5 rounded-lg text-stonewarm hover:text-espresso hover:bg-terracotta/20 transition-colors duration-200 cursor-pointer"
                 >
                   <LogOut className="w-4 h-4" />
                 </button>
