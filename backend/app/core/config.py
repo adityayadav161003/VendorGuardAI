@@ -1,7 +1,13 @@
 import os
 import secrets
 from pathlib import Path
+from dotenv import load_dotenv
 from pydantic import BaseModel
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
+load_dotenv(_REPO_ROOT / ".env.local")
+load_dotenv(_REPO_ROOT / ".env")
+load_dotenv()
 
 class Settings(BaseModel):
     PROJECT_NAME: str = "VendorGuard AI"

@@ -4,10 +4,14 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 from app.core.config import settings
 
-# SQLite configuration (check_same_thread=False allows FastAPI multi-threading)
+# SQLite configuration (check_same_thread=False allows FastAPI multi-threading);
+# Postgres / Neon uses pool_pre_ping + pool_recycle to recover cleanly after scale-to-zero.
+_is_sqlite = "sqlite" in settings.DATABASE_URL
 engine = create_engine(
     settings.DATABASE_URL,
-    connect_args={"check_same_thread": False} if "sqlite" in settings.DATABASE_URL else {}
+    connect_args={"check_same_thread": False} if _is_sqlite else {},
+    pool_pre_ping=not _is_sqlite,
+    pool_recycle=300 if not _is_sqlite else -1,
 )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
