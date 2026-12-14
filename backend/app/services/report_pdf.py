@@ -8,6 +8,11 @@ both sources, and the mandatory limitations + responsible-use block.
 """
 
 from io import BytesIO
+from html import escape
+from app.services.report_cover import draw_cover
+from app.services.report_summary import AREAS
+from reportlab.graphics.shapes import Drawing, Rect
+from reportlab.platypus import PageBreak
 from datetime import datetime, timezone
 from typing import Any, Dict
 
@@ -44,7 +49,7 @@ def build_report_pdf(report: Any) -> bytes:
     mono = ParagraphStyle("mono", parent=body, fontName="Courier", fontSize=8.5, textColor=MUTED)
     meta = ParagraphStyle("meta", parent=body, fontSize=8.5, textColor=MUTED)
 
-    story = []
+    story = [Spacer(1, 1), PageBreak()]
 
     # ── Header ─────────────────────────────────────────────────────────
     story.append(Paragraph("VendorGuard AI — Supplier Risk Report",
@@ -53,48 +58,44 @@ def build_report_pdf(report: Any) -> bytes:
     story.append(HRFlowable(width="100%", thickness=1.2, color=BRASS, spaceAfter=6))
     generated = report.generated_at.strftime("%d %b %Y %H:%M UTC") if report.generated_at else ""
     story.append(Paragraph(
-        f"<b>{report.supplier_name}</b> · ID {report.supplier_id} · generated {generated} · "
-        f"model {report.model_version} · rules v2.0.0-trust-core", meta))
+        f"<b>{escape(report.supplier_name)}</b> · ID {report.supplier_id} · generated {generated} · "
+        f"model {report.model_version} · rules {report.rule_version}", meta))
     story.append(Spacer(1, 6))
 
     state = report.assessment_state
     level = report.risk_level or "UNASSESSED"
+    verdict = "REVIEW REQUIRED" if level == "UNASSESSED" else f"{level} RISK"
     score_text = f"{report.risk_score}/100" if report.risk_score is not None else "N/A (not assessable)"
     level_color = LEVEL_COLORS.get(report.risk_level, MUTED)
     story.append(Paragraph(
         f"<b>Trust score:</b> <font size='14'>{score_text}</font> &nbsp;&nbsp;"
-        f"<font color='#6e6656'><b>{level} RISK</b></font> &nbsp;&nbsp;"
+        f"<font color='#6e6656'><b>{verdict}</b></font> &nbsp;&nbsp;"
         f"State: <b>{state}</b> · coverage {report.evidence_coverage}% · "
         f"confidence {report.assessment_confidence}% · basis {report.data_source} "
         f"({report.document_count} document(s))", body))
     story.append(Spacer(1, 4))
 
     # ── Analyst summary ───────────────────────────────────────────────
-    story.append(Paragraph("Analyst Summary", h2))
-    story.append(Paragraph(report.summary or "—", body))
+    story.append(Paragraph("Detailed assessment", h2))
+    story.append(Paragraph(escape(report.summary or "—"), body))
 
     # ── Vector breakdown ──────────────────────────────────────────────
-    story.append(Paragraph("Risk Vector Breakdown", h2))
-    breakdown = report.risk_breakdown.model_dump() if hasattr(report.risk_breakdown, "model_dump") else dict(report.risk_breakdown)
+    story.append(Paragraph("How each area scored", h2))
     rows = []
-    for k, v in breakdown.items():
-        if k == "vectors" or isinstance(v, dict):
-            if k == "vectors":
-                continue  # nested detail lives in the reason codes below
-            score = v.get("score")
-            status = v.get("status", "computed")
-            shown = f"{score}" if score is not None else "Insufficient — excluded"
-            if v.get("reason_codes"):
-                shown += f"  ({', '.join(v['reason_codes'][:3])})"
-            rows.append([k.capitalize(), shown])
-        else:
-            rows.append([k.capitalize(), f"{v}"])
-    t = Table([["Vector", "Score (0–100)"], *rows], colWidths=[90 * mm, 50 * mm])
+    for key, label in AREAS.items():
+        score = getattr(report.risk_breakdown, key, None)
+        bar = Drawing(160, 10)
+        if score is not None:
+            bar.add(Rect(0, 1, 156, 8, fillColor=colors.HexColor("#E2EAE7"), strokeColor=None))
+            bar.add(Rect(0, 1, 1.56 * min(100, max(0, score)), 8,
+                         fillColor=colors.HexColor("#216757" if score >= 80 else "#A45F21"), strokeColor=None))
+        rows.append([label, bar, f"{score:g} / 100" if score is not None else "Not enough evidence"])
+    t = Table(rows, colWidths=[150, 180, 140])
     t.setStyle(TableStyle([
-        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#D9CBAA")),
-        ("BACKGROUND", (0, 0), (-1, 0), PAPER),
-        ("FONTNAME", (1, 1), (1, -1), "Courier-Bold"),
-        ("FONTSIZE", (0, 0), (-1, -1), 9),
+        ("ROWBACKGROUNDS", (0, 0), (-1, -1), [colors.HexColor("#F4F7F5"), colors.white]),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("FONTNAME", (2, 0), (2, -1), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 0), (-1, -1), 10),
         ("TEXTCOLOR", (0, 0), (-1, -1), INK),
     ]))
     story.append(t)
@@ -102,19 +103,22 @@ def build_report_pdf(report: Any) -> bytes:
     # ── Key findings ──────────────────────────────────────────────────
     story.append(Paragraph("Key Findings", h2))
     for f in report.key_findings:
+        if f.category == "Assessment" and f.message in report.summary:
+            continue
+        story.append(Spacer(1, 4))
         color = {"success": "#5E7549", "info": "#6E6656", "warning": "#A17F35", "danger": "#8F4229"}.get(f.severity, "#2E2011")
         story.append(Paragraph(
             f"<font color='{color}'><b>[{f.severity.upper()}]</b></font> "
-            f"<b>({f.category})</b> {f.message} <i>— {f.source_reference or ''}</i>", body))
+            f"<b>({f.category})</b> {escape(f.message)} <i>— {escape(f.source_reference or '')}</i>", body))
 
     # ── Verified claims with evidence ─────────────────────────────────
-    story.append(Paragraph("Verified Claims", h2))
+    story.append(Paragraph("Statements and supporting evidence", h2))
     for c in report.claims:
         story.append(Paragraph(
-            f"<b>{c.status}</b> ({c.confidence_score:.2f}, reviewer: {c.reviewer_state}) — {c.claim_text}", body))
+            f"<b>{c.status}</b> ({c.confidence_score:.2f}, reviewer: {c.reviewer_state}) — {escape(c.claim_text)}", body))
         if c.evidence_snippet:
             story.append(Paragraph(
-                f"Source: {c.source_doc_name or 'n/a'} · “{(c.evidence_snippet or '')[:220]}”", mono))
+                f"Source: {escape(c.source_doc_name or 'n/a')} · “{escape((c.evidence_snippet or '')[:220])}”", mono))
 
     # ── Limitations & responsible use (mandatory block) ───────────────
     story.append(Paragraph("Limitations & Responsible Use", h2))
@@ -132,5 +136,11 @@ def build_report_pdf(report: Any) -> bytes:
         f"Generated by VendorGuard AI · decision-support prototype · {datetime.now(timezone.utc):%d %b %Y %H:%M UTC}",
         meta))
 
-    doc.build(story)
+    def footer(canvas, document):
+        canvas.setFont("Helvetica", 9)
+        canvas.setFillColor(MUTED)
+        canvas.drawString(18*mm, 9*mm, "VendorGuard AI    /    Evidence and sources")
+        canvas.drawRightString(A4[0]-18*mm, 9*mm, str(document.page))
+
+    doc.build(story, onFirstPage=lambda canvas, _: draw_cover(canvas, report), onLaterPages=footer)
     return buf.getvalue()

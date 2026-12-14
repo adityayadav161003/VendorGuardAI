@@ -51,6 +51,22 @@ async def security_headers(request: Request, call_next):
 # Mount all domain routers under /api
 app.include_router(api_router, prefix=settings.API_V1_STR)
 
+@app.get("/ready")
+def readiness():
+    """Verify that the deployed application can read its supplier schema."""
+    from fastapi.responses import JSONResponse
+    from sqlalchemy.exc import SQLAlchemyError
+    from app.models.entities import Supplier
+
+    try:
+        with SessionLocal() as db:
+            db.query(Supplier.supplier_id).limit(1).first()
+            dialect = db.get_bind().dialect.name
+    except SQLAlchemyError:
+        return JSONResponse({"status": "unavailable"}, status_code=503)
+    return {"status": "ready", "database": dialect}
+
+
 @app.get("/health")
 def health_check():
     return {
@@ -59,7 +75,7 @@ def health_check():
         "version": settings.VERSION
     }
 
-STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+STATIC_DIR = Path(os.getenv("VENDORGUARD_STATIC_DIR", Path(__file__).resolve().parent.parent / "static")).resolve()
 
 if STATIC_DIR.is_dir():
     assets_dir = STATIC_DIR / "assets"

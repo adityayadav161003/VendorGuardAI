@@ -10,6 +10,7 @@ sentence it produces against the unified evidence pool before returning it.
 
 from typing import Dict, List, Any, Optional
 from datetime import datetime, timezone
+from app.services.document_checks import report_checks
 import html
 import json as jsonlib
 import queue
@@ -36,9 +37,10 @@ from app.services.consistency import consistency_service
 from app.services.graph_engine import graph_engine
 from app.services.risk_engine import risk_engine
 from app.services.claim_verifier import claim_verifier_service
-from app.services.evidence_store import evidence_store
+from app.services.evidence_store import evidence_store, stable_evidence_id
 from app.services.audit import record_event
 from app.services.report_pdf import build_report_pdf
+from app.services.report_summary import AREAS, overview_html, overview
 from app.core.security import get_current_user, require_roles
 from app.core.tenancy import get_session_org
 from app.services.validators import (
@@ -48,6 +50,7 @@ from app.services.validators import (
     validate_ifsc,
     cross_check_gstin_pan,
 )
+from app.core.config import settings
 from data.fixtures.demo_data import DEMO_SUPPLIERS
 
 router = APIRouter()
@@ -203,6 +206,7 @@ def _persist_analysis(
             ))
 
     db.add(AnalysisResult(
+        analysis_id=report.analysis_id,
         supplier_id=supplier.supplier_id,
         assessment_state=report.assessment_state,
         evidence_coverage=report.evidence_coverage,
@@ -223,12 +227,7 @@ def _persist_analysis(
     ))
     db.commit()
 
-    analysis = (
-        db.query(AnalysisResult)
-        .filter(AnalysisResult.supplier_id == supplier.supplier_id)
-        .order_by(AnalysisResult.generated_at.desc())
-        .first()
-    )
+    analysis = db.get(AnalysisResult, report.analysis_id)
 
     evidence_doc_map = {ev["evidence_id"]: ev.get("document_id") for ev in evidence_pool}
     claim_id_map: Dict[str, str] = {}
@@ -260,8 +259,15 @@ def _stored_report(db: Session, supplier: Supplier) -> Optional[AnalysisReportRe
         .order_by(AnalysisResult.generated_at.desc())
         .first()
     )
-    if not analysis:
+    if not analysis or analysis.rule_version != risk_engine.rule_version:
         return None
+
+    for doc in db.query(Document).filter_by(supplier_id=supplier.supplier_id):
+        snapshot = (doc.metadata_json or {}).get("verification")
+        if snapshot and (snapshot["supplier_name"] != supplier.name or
+                         datetime.fromisoformat(snapshot["checked_at"]).astimezone(timezone.utc).replace(tzinfo=None)
+                         > analysis.generated_at.replace(tzinfo=None)):
+            return None
 
     claims = db.query(Claim).filter(Claim.analysis_id == analysis.analysis_id).all()
     latest_review: Dict[str, ReviewerAction] = {}
@@ -345,13 +351,31 @@ def run_analysis(db: Session, supplier: Supplier, progress=None) -> AnalysisRepo
 
     # Document name map for cross-document provenance
     docs = db.query(Document).filter(Document.supplier_id == supplier.supplier_id).all()
+    if docs or not settings.DEMO_MODE:
+        demo_match = None
     doc_names = {d.document_id: d.file_name for d in docs}
 
+    doc_types = {d.document_id: d.document_type.upper() for d in docs}
+    observations = [row for doc in docs for row in report_checks(doc, supplier.name)]
+    # A repeated lookup is one registry observation regardless of file count.
+    sources = {(r["kind"], r["value"]): r for r in observations
+               if r["status"] in {"NAME_MATCH", "BRANCH_FOUND"} and r.get("url")}
+    for (kind, value), row in sources.items():
+        evidence_pool.append({
+            "evidence_id": stable_evidence_id("ev-reg", supplier.supplier_id, kind, value, row["message"]),
+            "source_type": "PUBLIC_DIRECTORY", "origin": "PORTAL_SOURCE", "entity_type": kind,
+            "title": row["source"], "snippet": row["message"], "url": row["url"],
+            "reliability_score": 0.95, "document_id": None, "page": None,
+        })
     entity_dicts = [
         {
             "entity_type": e.entity_type,
             "entity_value": e.entity_value,
             "document_name": doc_names.get(e.document_id, "uploaded document"),
+            "document_id": e.document_id,
+            "document_type": doc_types.get(e.document_id),
+            "confidence_score": e.confidence_score,
+            "snippet": e.snippet,
             "page_number": e.page_number or 1,
         }
         for e in entities
@@ -362,7 +386,7 @@ def run_analysis(db: Session, supplier: Supplier, progress=None) -> AnalysisRepo
     if entity_dicts:
         _emit("consistency", "Running cross-document consistency checks", 30)
         consistency_findings.extend(consistency_service.check_entity_conflicts_across_documents(entity_dicts))
-        price_check = consistency_service.check_price_anomalies(entity_dicts)
+        price_check = consistency_service.check_price_anomalies([e for e in entity_dicts if e["document_type"] == "INVOICE"])
         if price_check:
             consistency_findings.append(price_check)
 
@@ -375,10 +399,10 @@ def run_analysis(db: Session, supplier: Supplier, progress=None) -> AnalysisRepo
             gstin=gstin,
             pan=pan,
             bank_holder=bank_holder,
-            identity_message="GST registration verified against the permitted GST portal evidence",
-            identity_source="GST Portal & Registration Certificate",
-            registration_message="Company incorporation verified against MCA21 registry evidence",
-            registration_source="MCA21 Registry",
+            identity_message="Synthetic GST registration example. No live GST check performed.",
+            identity_source="Demo GST fixture",
+            registration_message="Synthetic incorporation example. No live MCA check performed.",
+            registration_source="Demo MCA fixture",
         )
         gst_pan_check = consistency_service.check_gstin_pan_consistency(gstin, pan)
         if gst_pan_check:
@@ -428,7 +452,11 @@ def run_analysis(db: Session, supplier: Supplier, progress=None) -> AnalysisRepo
         else:
             profile["gstin_verified"] = False
 
-        incorporation_documented = cin_ent is not None or year_ent is not None
+        if cin_ent and not validate_cin(cin_ent.entity_value)["passed"]:
+            profile["cin_format_invalid"] = True
+        profile["ifsc_invalid"] = any(e.entity_type == "IFSC" and not validate_ifsc(e.entity_value)["passed"]
+                                      for e in entities)
+        incorporation_documented = (cin_ent is not None and not profile.get("cin_format_invalid")) or year_ent is not None
         profile["incorporation_verified"] = incorporation_documented
         if incorporation_documented:
             profile["registration_message"] = "Company registration documented in submitted files"
@@ -498,6 +526,14 @@ def run_analysis(db: Session, supplier: Supplier, progress=None) -> AnalysisRepo
                 "source_a_details": {"document_id": None, "page": 1, "snippet": f"PAN: {profile['pan']}", "value": profile['pan']}
             })
 
+    if docs:
+        profile["registry_mismatch"] = any(r["status"] == "NAME_MISMATCH" for r in observations)
+        profile["invalid_signature"] = any(r["kind"] == "PDF signature" and r["status"] == "INVALID" for r in observations)
+        profile["incomplete_review"] = any(r["status"] in {"INCONCLUSIVE", "REVIEW"} for r in observations)
+        # A PAN in a filing is not an independently corroborated GST registration.
+        if not (profile.get("gstin") and profile.get("pan")):
+            profile["gstin_verified"] = False
+
     # 3. Multi-vector risk scoring (AC5) with State Machine & Versioned Rules
     _emit("risk", "Scoring six risk vectors with state machine", 70)
     has_document_evidence = document_count > 0 or data_source == "DEMO_FIXTURES"
@@ -516,10 +552,27 @@ def run_analysis(db: Session, supplier: Supplier, progress=None) -> AnalysisRepo
 
     # 4. Grounded analyst summary + claim-level verification (AC4)
     _emit("claims", "Composing summary and verifying claims with NLI and notices", 90)
+    document_findings = []
+    for doc in docs:
+        for index, row in enumerate(report_checks(doc, supplier.name)):
+            status = row["status"]
+            severity = "danger" if status in ("INVALID", "NAME_MISMATCH") else (
+                "warning" if status in ("REVIEW", "INCONCLUSIVE") else "info")
+            document_findings.append(KeyFinding(
+                id=f"check-{doc.document_id}-{index}", severity=severity, category="Identity",
+                message=f"{row['kind']} - {status.replace('_', ' ')} - {row['message']}",
+                source_reference=f"{doc.file_name} - {row['source']} - {row.get('observed_at', '')}",
+                page_number=row["page"]))
     summary_text = _compose_summary(
         supplier, profile, consistency_findings, network_signals, document_count,
         data_source, unreadable_count=unreadable_count, entity_count=entity_count,
     )
+    if risk_evaluation["assessment_state"] != "ASSESSED":
+        summary_text = summary_text.replace("No blocking discrepancies were detected in the available evidence.", "")
+        summary_text = summary_text.rstrip() + " " + risk_evaluation["provisional_reason"]
+    if any(f.severity in ("danger", "warning") for f in document_findings):
+        summary_text = summary_text.replace("No blocking discrepancies were detected in the available evidence.",
+                                            "Review the document checks before onboarding.")
     verification_output = claim_verifier_service.verify_analyst_summary(
         summary_text, evidence_pool, model_version="v2.0.0-trust-core"
     )
@@ -542,8 +595,9 @@ def run_analysis(db: Session, supplier: Supplier, progress=None) -> AnalysisRepo
         for vc in verified_claims
     ]
 
+    from uuid import uuid4
     report = AnalysisReportResponse(
-        analysis_id=f"anl-{supplier.supplier_id}-{int(datetime.now(timezone.utc).timestamp())}",
+        analysis_id=str(uuid4()),
         supplier_id=supplier.supplier_id,
         supplier_name=supplier.name,
         assessment_state=risk_evaluation["assessment_state"],
@@ -554,7 +608,7 @@ def run_analysis(db: Session, supplier: Supplier, progress=None) -> AnalysisRepo
         risk_level=risk_evaluation["risk_level"],
         summary=summary_text,
         risk_breakdown=risk_evaluation["breakdown"],
-        key_findings=risk_evaluation["key_findings"],
+        key_findings=[*risk_evaluation["key_findings"], *document_findings],
         claims=claim_objects,
         system_notices=system_notices,
         is_evidence_grounded=is_evidence_grounded,
@@ -715,6 +769,7 @@ def export_supplier_report(
 
     if format == "json":
         payload = report.model_dump(mode="json")
+        payload["plain_language"] = overview(report)
         return JSONResponse(
             content=payload,
             headers={"Content-Disposition": f'attachment; filename="vendorguard-report-{supplier_id}.json"'},
@@ -730,7 +785,6 @@ def export_supplier_report(
 
     severity_colors = {"success": "#16a34a", "info": "#2563eb", "warning": "#d97706", "danger": "#dc2626"}
     status_colors = {"SUPPORTED": "#16a34a", "CONTRADICTED": "#dc2626", "INSUFFICIENT_EVIDENCE": "#d97706"}
-    level_colors = {"LOW": "#16a34a", "MEDIUM": "#d97706", "HIGH": "#dc2626"}
     esc = html.escape
     raw_breakdown = report.risk_breakdown.model_dump()
     vector_map = raw_breakdown.get("vectors") or {}
@@ -739,9 +793,8 @@ def export_supplier_report(
     for vname in ["identity", "documents", "financial", "operational", "network", "reputation"]:
         vdetail = vector_map.get(vname, {})
         vscore = f"{vdetail.get('score'):.0f}/100" if vdetail.get('score') is not None else "Insufficient Evidence"
-        status_txt = vdetail.get("status", "insufficient").upper()
-        reasons = ", ".join(vdetail.get("reason_codes", [])) or "None"
-        breakdown_rows += f"<tr><td><b>{esc(vname.capitalize())}</b></td><td>{vscore}</td><td>{esc(status_txt)}</td><td><small>{esc(reasons)}</small></td></tr>"
+        chart = f'<progress max="100" value="{vdetail["score"]}"></progress>' if vdetail.get("score") is not None else "Excluded"
+        breakdown_rows += f"<tr><td><b>{AREAS[vname]}</b></td><td>{vscore}</td><td>{chart}</td></tr>"
 
     findings_html = "".join(
         f'<li style="color:{severity_colors.get(f.severity, "#111")}">[{esc(f.severity.upper())}] ({esc(f.category)}) '
@@ -755,10 +808,9 @@ def export_supplier_report(
         for c in report.claims
     )
     generated = report.generated_at.strftime("%d %b %Y %H:%M %Z") if report.generated_at else ""
-    score_display = f"{report.risk_score}/100" if report.risk_score is not None else "N/A (Unassessed)"
 
     html_doc = f"""<!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>VendorGuard AI Report - {esc(report.supplier_name)}</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VendorGuard AI Report - {esc(report.supplier_name)}</title>
 <style>
 @media print {{ body {{ margin: 1cm; }} button {{ display: none; }} }}
 body {{ font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif; max-width: 900px; margin: 2rem auto; color: #2B2118; line-height: 1.5; background: #fff; }}
@@ -773,6 +825,14 @@ th, td {{ border: 1px solid #D9CEB2; padding: 8px 12px; text-align: left; }}
 th {{ background: #F7F3E8; font-weight: 600; }}
 .meta-box {{ background: #FAF7EE; border: 1px solid #E7DCC3; border-radius: 8px; padding: 12px 16px; margin: 1rem 0; font-size: 0.85rem; }}
 .disclaimer {{ background: #FFF9F0; border-left: 4px solid #C29B4A; padding: 10px 14px; margin-top: 2rem; font-size: 0.8rem; color: #6E5835; }}
+.brief {{ background:#f3f7f4; padding:1.5rem; border-radius:18px; color:#153d38; }}
+.brief svg {{ float:right; margin-left:1rem; max-width:28%; }}
+.brief h2 {{ margin-top:0; }}
+.brief progress {{ width:100%; accent-color:#226857; }}
+.brief li {{ margin-bottom:.45rem; }}
+body {{ padding:0 16px; overflow-wrap:anywhere; }}
+@media(max-width:650px) {{ .meta-box>div {{grid-template-columns:1fr 1fr!important}} table {{display:block;overflow:auto}} }}
+@media print {{.brief {{break-inside:avoid}}}}
 </style></head>
 <body>
 <div class="header">
@@ -787,47 +847,26 @@ th {{ background: #F7F3E8; font-weight: 600; }}
   </div>
 </div>
 
-<div class="meta-box">
-  <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap: 10px;">
-    <div><strong>Evidence Coverage:</strong> {report.evidence_coverage}%</div>
-    <div><strong>Assessment Confidence:</strong> {report.assessment_confidence}%</div>
-    <div><strong>Uploaded Documents:</strong> {report.document_count}</div>
-    <div><strong>Rule Version:</strong> {esc(report.rule_version or 'v2.0.0-trust-core')}</div>
-  </div>
-  <div style="margin-top:6px; color:#6E5835; font-size:0.8rem;">
-    Generated: {esc(generated)} · Model: {esc(report.model_version)} · Supplier ID: {esc(report.supplier_id)}
-  </div>
-</div>
+{overview_html(report)}
+<p><small>{report.document_count} files · Generated {esc(generated)} · Rules {esc(report.rule_version)} · Confidence estimate {report.assessment_confidence}%</small></p>
 
-<div style="display:flex; align-items:center; gap:20px; margin: 1.5rem 0;">
-  <div>
-    <div style="font-size:0.8rem; text-transform:uppercase; color:#6E5835; font-weight:600;">Composite Trust Score</div>
-    <div class="score">{score_display}</div>
-  </div>
-  <div>
-    <span class="badge" style="background:{level_colors.get(report.risk_level, '#eee')}; color:#fff; font-size:0.9rem; padding:4px 10px;">
-      {esc(report.risk_level)} RISK
-    </span>
-  </div>
-</div>
-
-<h2>1. Analyst Summary & Grounded Findings</h2>
+<h2>Detailed assessment</h2>
 <p>{esc(report.summary)}</p>
 
-<h2>2. Six-Vector Trust Breakdown</h2>
+<h2>How each area scored</h2>
 <table>
-  <thead><tr><th>Vector</th><th>Score</th><th>Status</th><th>Triggered Reason Codes</th></tr></thead>
+  <thead><tr><th>Area</th><th>Score</th><th>Out of 100</th></tr></thead>
   <tbody>{breakdown_rows}</tbody>
 </table>
 
-<h2>3. Key Compliance & Consistency Findings</h2>
+<h2>Findings and sources</h2>
 <ul>{findings_html or '<li>No discrepancies detected in submitted evidence.</li>'}</ul>
 
-<h2>4. Verified Claims & Evidence Provenance</h2>
+<h2>Statements and supporting evidence</h2>
 <ul>{claims_html or '<li>No claims extracted.</li>'}</ul>
 
 <div class="disclaimer">
-  <strong>LEGAL & REGULATORY LIMITATION NOTICE:</strong><br>
+  <strong>How to use this report</strong><br>
   VendorGuard AI is an evidence-grounded document-review and risk-indicator decision-support system. Decision-support output only; not a legal finding, definitive fraud verdict, or live government agency determination. Every claim presented is linked directly to stored document evidence. Missing evidence is reported as unverified.
 </div>
 </body></html>"""

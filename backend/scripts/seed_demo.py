@@ -18,6 +18,8 @@ Usage (from backend/):
 """
 
 import argparse
+import os
+import tempfile
 import io
 import struct
 import sys
@@ -31,7 +33,15 @@ sys.path.insert(0, str(BACKEND_DIR))
 parser = argparse.ArgumentParser(description="Seed the VendorGuard demo workspace.")
 parser.add_argument("--reset", action="store_true",
                     help="Delete the development database first so the demo starts clean.")
+parser.add_argument("--isolated", action="store_true", help="Run against disposable SQLite and uploads")
 args = parser.parse_args()
+if args.isolated:
+    if args.reset:
+        parser.error("Choose either --isolated or --reset")
+    sandbox = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+    os.environ["DATABASE_URL"] = "sqlite:///" + Path(sandbox.name, "demo.db").as_posix()
+    from app.core.config import settings as demo_settings
+    demo_settings.UPLOADS_DIR = Path(sandbox.name)
 
 DB_PATH = BACKEND_DIR / "vendorguard.db"
 if args.reset and DB_PATH.exists():
@@ -174,9 +184,10 @@ def main() -> None:
 
     # 3 ── Shared-director network: the demo fixture supplier -------------
     client.get("/api/suppliers")  # seeds fixture suppliers when the table is empty
-    fixture = client.get("/api/suppliers/sup-abc-pkg-001/report")
-    if fixture.status_code == 200:
-        created.append(("3 · Shared-director network (fixture)", fixture.json(), "sup-abc-pkg-001"))
+    fixture_id = "sup-abc-pkg-001"
+    client.get(f"/api/suppliers/{fixture_id}").raise_for_status()
+    network = analyze(fixture_id)
+    created.append(("3 · Shared-director network (fixture)", network, fixture_id))
 
     # ── Report ───────────────────────────────────────────────────────────
     print("\n===== VendorGuard demo workspace seeded =====")
@@ -189,6 +200,10 @@ def main() -> None:
             print(f"        - [{f['severity']}] {f['message'][:96]}")
 
     # Thesis-critical acceptance checks (Phase 7 spec items 5 and 6)
+    assert created[0][1]["assessment_state"] == "ASSESSED"
+    assert "does not match" in str(created[1][1]["key_findings"]).lower()
+    assert "expired" in str(created[2][1]["key_findings"]).lower()
+    assert "common directorship" in str(network["key_findings"]).lower()
     _label5, no_docs, _sid5 = created[3]
     assert no_docs["assessment_state"] == "NOT_ASSESSABLE", no_docs["assessment_state"]
     assert no_docs["risk_score"] is None, "no-evidence supplier must not show a score"
@@ -200,6 +215,9 @@ def main() -> None:
 
     print("\n[ok] No-documents supplier is NOT_ASSESSABLE with no numeric score.")
     print("[ok] Unreadable scan stored as NEEDS_OCR and the supplier stays NOT_ASSESSABLE.")
+    if args.isolated:
+        print("[ok] All six isolated scenarios passed.")
+        return
     print("\nRun the app:  uvicorn app.main:app --port 8000   +   npm run dev  (frontend)")
     print("Sign in with ADMIN_EMAIL / ADMIN_PASSWORD (see .env.example).")
 

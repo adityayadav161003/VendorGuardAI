@@ -81,3 +81,24 @@ def test_verify_ifsc_invalid_format():
     body = res.json()
     assert body["verified"] is False
     assert "invalid ifsc" in body["error"].lower()
+
+def test_cin_provenance(monkeypatch):
+    code = "L22210MH1995PLC084781"
+    entity = {"legalName": {"name": "Example Limited"}, "registeredAs": code,
+              "jurisdiction": "IN", "status": "ACTIVE"}
+    data = [{"id": "A" * 20, "attributes": {"entity": entity}}]
+    monkeypatch.setattr(registry_lookup.httpx, "get",
+                        lambda *a, **kw: _FakeResponse(200, {"data": data}))
+    client = client_for("proc@test.local")
+    sid = _create_supplier(client, "Example Limited")
+    route = f"/api/suppliers/{sid}/verify-cin"
+    assert client.post(route, params={"cin": "bad"}).status_code == 422
+    first = client.post(route, params={"cin": code}).json()
+    assert first["verified"] and first["evidence_id"]
+    assert client.post(route, params={"cin": code}).json()["evidence_id"] == first["evidence_id"]
+    entity["status"] = "INACTIVE"
+    assert registry_lookup.lookup_cin(code, "Example Limited")["verified"] is None
+    entity["status"] = "ACTIVE"
+    assert registry_lookup.lookup_cin(code, "Other")["name_matches"] is False
+    data.clear()
+    assert registry_lookup.lookup_cin(code, "Example Limited")["verified"] is None

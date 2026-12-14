@@ -1,3 +1,4 @@
+import { DocumentChecks } from './DocumentChecks';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Upload,
@@ -16,6 +17,44 @@ import {
 import { api } from '../services/api';
 import { ExtractedEntityItem, PipelineJob } from '../types';
 
+function RegistryCheck({ supplierId }: { supplierId: string }) {
+  const [kind, setKind] = useState<'cin' | 'ifsc'>('cin');
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ text: string; url?: string }>();
+  return <details className="rounded-xl border border-olive-200 p-4 text-sm">
+    <summary className="cursor-pointer font-semibold">Check a company or bank branch</summary>
+    <p className="my-3">Only the public code goes to {kind === 'cin' ? 'GLEIF for a legal name comparison' : 'Razorpay for a branch lookup'}. Results are recorded for review. A missing listing is inconclusive.</p>
+    <form className="flex flex-wrap gap-2" onSubmit={async event => {
+      event.preventDefault();
+      setBusy(true);
+      setResult(undefined);
+      try {
+        const reply = await api.checkRegistry(supplierId, kind, code.trim());
+        setResult({ text: reply.snippet || reply.reason || 'Inconclusive', url: reply.url });
+      } catch (error) {
+        setResult({ text: error instanceof Error ? error.message : 'Lookup unavailable.' });
+      } finally { setBusy(false); }
+    }}>
+      <select aria-label="Registry" disabled={busy} value={kind} onChange={e => {
+        setKind(e.target.value === 'cin' ? 'cin' : 'ifsc');
+        setCode(''); setResult(undefined);
+      }} className="rounded-lg border bg-transparent p-2">
+        <option value="cin">Company CIN</option><option value="ifsc">Bank IFSC</option>
+      </select>
+      <input required disabled={busy} className="min-w-0 flex-1 rounded-lg border bg-transparent p-2"
+        aria-label={kind.toUpperCase()} placeholder={kind === 'cin' ? '21-character CIN' : '11-character IFSC'}
+        maxLength={kind === 'cin' ? 21 : 11} value={code}
+        onChange={e => { setCode(e.target.value.toUpperCase()); setResult(undefined); }} />
+      <button disabled={busy || !code.trim()} className="rounded-lg bg-olive-700 px-4 py-2 text-cream-50 disabled:opacity-50">
+        {busy ? 'Checking…' : 'Check registry'}
+      </button>
+    </form>
+    <div role="status" className="mt-2 break-words">{result?.text} {result?.url &&
+      <a className="underline" href={result.url} target="_blank" rel="noreferrer">View source</a>}</div>
+  </details>;
+}
+
 interface DocumentManagerProps {
   supplierId: string;
   onUploadSuccess: () => void;
@@ -33,7 +72,9 @@ const PIPELINE_STAGES = [
 ];
 
 export const DocumentManager: React.FC<DocumentManagerProps> = ({ supplierId, onUploadSuccess }) => {
-  const [docType, setDocType] = useState('GST');
+  const [revision, setRevision] = useState(0);
+  const [live, setLive] = useState(false);
+  const [docType, setDocType] = useState('OTHER');
   const [file, setFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -111,7 +152,13 @@ export const DocumentManager: React.FC<DocumentManagerProps> = ({ supplierId, on
 
     try {
       setUploadProgress(50);
-      await api.uploadDocument(supplierId, docType, file);
+      const uploaded = await api.uploadDocument(supplierId, docType, file);
+      if (live) {
+        try { await api.verifyDocument(supplierId, uploaded.document_id); }
+        catch { setErrorMessage('File saved. Registry check failed. Retry below.'); }
+      }
+      setLive(false);
+      setRevision(x => x + 1);
       setUploadProgress(85);
 
       // Trigger async pipeline job
@@ -120,11 +167,11 @@ export const DocumentManager: React.FC<DocumentManagerProps> = ({ supplierId, on
         setActiveJob(job);
         pollJobStatus(job.job_id);
       } catch {
-        // Fallback: reload directly
+        setErrorMessage('Document saved. Analysis could not start. Refresh the supplier report.');
       }
 
       setUploadProgress(100);
-      setSuccessMessage(`Document ${file.name} uploaded and routed through verification pipeline.`);
+      setSuccessMessage(`Document ${file.name} saved. Review the checks below.`);
       setFile(null);
       await loadEntities();
       onUploadSuccess();
@@ -141,6 +188,7 @@ export const DocumentManager: React.FC<DocumentManagerProps> = ({ supplierId, on
 
   return (
     <div className="card-premium card-hover p-6 space-y-6">
+
       {/* ── Header & Subtabs ──────────────────────────────── */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -243,6 +291,7 @@ export const DocumentManager: React.FC<DocumentManagerProps> = ({ supplierId, on
                 onChange={e => setDocType(e.target.value)}
                 className="input-premium cursor-pointer text-xs"
               >
+                <option value="OTHER">Corporate filing / Other document</option>
                 <option value="GST">GST Registration Certificate</option>
                 <option value="PAN">PAN Card</option>
                 <option value="INCORPORATION">Certificate of Incorporation (MCA)</option>
@@ -252,6 +301,12 @@ export const DocumentManager: React.FC<DocumentManagerProps> = ({ supplierId, on
               </select>
             </div>
 
+            <label className="sm:col-span-2 flex items-start gap-2 text-xs leading-5">
+              <input className="mt-1" type="checkbox" checked={live} disabled={uploading}
+                onChange={e => setLive(e.currentTarget.checked)} />
+              <span>Check extracted CIN with GLEIF and IFSC with Razorpay on this upload.
+                Only these codes are sent to the directories. GSTIN and PAN checks run on the server.</span>
+            </label>
             <div className="sm:col-span-2 flex items-end">
               <button
                 onClick={() => handleUpload()}
@@ -424,6 +479,8 @@ export const DocumentManager: React.FC<DocumentManagerProps> = ({ supplierId, on
           )}
         </div>
       )}
+      <DocumentChecks supplierId={supplierId} revision={revision} onRefresh={onUploadSuccess} />
+      <RegistryCheck supplierId={supplierId} />
     </div>
   );
 };

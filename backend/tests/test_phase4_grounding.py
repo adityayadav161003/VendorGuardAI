@@ -159,14 +159,14 @@ def test_explainability_and_evidence_linkage():
     )
 
     # Check rule version
-    assert result["rule_version"] == "v2.0.0-trust-core"
+    assert result["rule_version"] == "v2.1.0-trust-core"
 
     # Vectors breakdown check
     breakdown = result["breakdown"]
     assert breakdown.vectors is not None
 
     identity_vec = breakdown.vectors["identity"]
-    assert identity_vec.rule_version == "v2.0.0-trust-core"
+    assert identity_vec.rule_version == "v2.1.0-trust-core"
     assert "ID_GSTIN_PAN_MISMATCH" in identity_vec.reason_codes
 
     # Unchecked vectors must be marked insufficient

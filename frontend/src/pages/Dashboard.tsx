@@ -155,7 +155,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ activeTab }) => {
         loadData(selectedSupplierId);
       } else if (e.key === 'e') {
         e.preventDefault();
-        api.exportReport(selectedSupplierId, 'html').catch(err => alert(err.message));
+        api.exportReport(selectedSupplierId, 'pdf').catch(err => alert(err.message));
       } else if (e.key === 'j') {
         e.preventDefault();
         const idx = suppliers.findIndex(s => s.supplier_id === selectedSupplierId);
@@ -369,7 +369,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ activeTab }) => {
             {/* Tab 2: Documents & Pipeline Stepper */}
             {activeTab === 'conflicts_docs' && (
               <div className="space-y-6 animate-fade">
-                <DocumentManager
+                <DocumentManager key={selectedSupplierId}
                   supplierId={selectedSupplierId}
                   onUploadSuccess={() => loadData(selectedSupplierId)}
                 />

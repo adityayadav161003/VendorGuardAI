@@ -40,7 +40,7 @@ class RiskScoringEngine:
             except Exception:
                 pass
         return {
-            "rule_version": "v2.0.0-trust-core",
+            "rule_version": "v2.1.0-trust-core",
             "coverage_thresholds": {
                 "not_assessable_max": 29,
                 "provisional_min": 30,
@@ -60,7 +60,7 @@ class RiskScoringEngine:
 
     @property
     def rule_version(self) -> str:
-        return self.rules_config.get("rule_version", "v2.0.0-trust-core")
+        return self.rules_config.get("rule_version", "v2.1.0-trust-core")
 
     @property
     def vector_weights(self) -> Dict[str, float]:
@@ -154,13 +154,14 @@ class RiskScoringEngine:
             "assessed_min": 70,
         })
 
-        if coverage <= thresholds.get("not_assessable_max", 29):
+        if coverage < thresholds.get("provisional_min", 30):
             assessment_state = "NOT_ASSESSABLE"
-            provisional_reason = f"Evidence coverage ({coverage}%) is below the minimum required threshold ({thresholds['provisional_min']}%). Verification cannot be performed."
+            provisional_reason = f"Evidence coverage ({coverage}%) is below the minimum required threshold ({thresholds['provisional_min']}%). No overall score is available."
         elif coverage <= thresholds.get("provisional_max", 69):
             assessment_state = "PROVISIONAL"
-            missing_types = [t for t in ["GST", "PAN", "REG", "BANK"] if t not in doc_types]
-            missing_text = f", missing {', '.join(missing_types)}" if missing_types else ""
+            required = {"GST": "GST certificate", "PAN": "PAN card", "REG": "incorporation certificate", "BANK": "bank proof"}
+            missing_types = [label for t, label in required.items() if t not in doc_types]
+            missing_text = f", no separate documents for {', '.join(missing_types)}" if missing_types else ""
             provisional_reason = f"Provisional assessment based on partial document coverage ({coverage}%{missing_text}). Complete statutory filings recommended."
         else:
             assessment_state = "ASSESSED"
@@ -213,6 +214,22 @@ class RiskScoringEngine:
         confidence = coverage_meta["assessment_confidence"]
         provisional_reason = coverage_meta["provisional_reason"]
 
+        uploaded = data_source == "UPLOADED_DOCUMENTS"
+        conflicts = {f.get("conflict_type") for f in consistency_findings}
+        if supplier_profile.get("invalid_signature"):
+            state, confidence = "NOT_ASSESSABLE", 0.0
+            provisional_reason = "Score withheld because a PDF failed signature integrity checks."
+        elif supplier_profile.get("registry_mismatch") or "CONFLICTING_CIN" in conflicts:
+            state, confidence = "NOT_ASSESSABLE", 0.0
+            provisional_reason = "Score withheld because company identifiers or registry names conflict. Resolve supplier identity first."
+        elif supplier_profile.get("incomplete_review") and state != "NOT_ASSESSABLE":
+            state = "PROVISIONAL"
+            provisional_reason = ((provisional_reason or "") + " Some document checks require manual review.").strip()
+
+        def field_evidence(*fields):
+            return [e["evidence_id"] for e in external_evidence
+                    if e.get("entity_type") in fields and e.get("evidence_id")]
+
         # Helper to partition evidence per vector
         def get_evidence_ids(types: List[str], keywords: List[str]) -> List[str]:
             res = []
@@ -232,6 +249,8 @@ class RiskScoringEngine:
         # Vector 1: Identity
         # -------------------------------------------------------------
         id_ev = get_evidence_ids(["GST", "PAN"], ["gstin", "pan", "tax identity"])
+        if uploaded:
+            id_ev = field_evidence("GSTIN", "PAN")
         if not id_ev and not supplier_profile.get("gstin") and not supplier_profile.get("pan"):
             vector_details["identity"] = RiskVectorDetail(
                 score=None,
@@ -309,6 +328,10 @@ class RiskScoringEngine:
         # Vector 3: Financial
         # -------------------------------------------------------------
         fin_ev = get_evidence_ids(["BANK", "INVOICE"], ["account", "ifsc", "bank", "cheque", "amount", "invoice"])
+        if uploaded:
+            fin_ev = field_evidence("BANK_ACCOUNT", "ACCOUNT_HOLDER", "IFSC")
+            fin_ev.extend(e["evidence_id"] for e in external_evidence
+                          if e.get("source_type") == "DOCUMENT:INVOICE" and e.get("entity_type") == "AMOUNT")
         if not fin_ev and not supplier_profile.get("bank_holder"):
             vector_details["financial"] = RiskVectorDetail(
                 score=None,
@@ -342,6 +365,8 @@ class RiskScoringEngine:
         # Vector 4: Operational
         # -------------------------------------------------------------
         ops_ev = get_evidence_ids(["INCORPORATION", "REGISTRATION", "MCA"], ["cin", "incorporated", "vintage", "years"])
+        if uploaded:
+            ops_ev = field_evidence("CIN", "INCORPORATION_YEAR")
         vintage_years = supplier_profile.get("years_in_business")
         if not ops_ev and vintage_years is None and not supplier_profile.get("incorporation_verified"):
             vector_details["operational"] = RiskVectorDetail(
@@ -365,7 +390,7 @@ class RiskScoringEngine:
                 score=max(0.0, min(100.0, score)),
                 status="computed",
                 evidence_ids=ops_ev,
-                reason_codes=reasons or ["OPERATIONAL_VINTAGE_SATISFACTORY"],
+                reason_codes=reasons or (["OPERATIONAL_VINTAGE_SATISFACTORY"] if vintage_years is not None else ["REGISTRATION_DOCUMENTED"]),
                 rule_version=self.rule_version,
             )
 
@@ -373,6 +398,8 @@ class RiskScoringEngine:
         # Vector 5: Network
         # -------------------------------------------------------------
         net_ev = get_evidence_ids(["DIRECTOR", "MCA_PORTAL", "NETWORK"], ["director", "din", "related", "address"])
+        if uploaded:
+            net_ev = field_evidence("DIRECTOR")
         has_directors = bool(supplier_profile.get("directors"))
         if not net_ev and not has_directors and not network_signals:
             vector_details["network"] = RiskVectorDetail(
@@ -410,6 +437,9 @@ class RiskScoringEngine:
         # -------------------------------------------------------------
         rep_ev = get_evidence_ids(["NEWS", "SANCTIONS", "WATCHLIST", "REVIEW"], ["negative", "complaint", "shell", "dormant", "sanction"])
         neg_count = sum(1 for e in external_evidence if any(w in str(e.get("snippet", "")).lower() for w in ["negative", "complaint", "fraud", "shell"]))
+        if uploaded:
+            # Boilerplate in filings (e.g. "no complaints") is not adverse news.
+            rep_ev, neg_count = [], 0
         if not rep_ev and neg_count == 0:
             vector_details["reputation"] = RiskVectorDetail(
                 score=None,
@@ -462,13 +492,20 @@ class RiskScoringEngine:
                 composite_score = round(max(0.0, min(100.0, weighted_sum)))
 
                 if composite_score >= 80:
-                    risk_level = "LOW"
+                    # Partial evidence can support a score, but not an overall low-risk clearance.
+                    risk_level = "UNASSESSED" if uploaded and state == "PROVISIONAL" else "LOW"
                 elif composite_score >= 60:
                     risk_level = "MEDIUM"
                 else:
                     risk_level = "HIGH"
 
         # -------------------------------------------------------------
+        if uploaded and state == "PROVISIONAL" and composite_score is not None:
+            excluded = [k for k in vector_details if k not in computed_vectors]
+            if excluded:
+                provisional_reason += " Excluded for insufficient evidence: " + ", ".join(excluded) + "."
+            provisional_reason += " This score applies only to the available evidence."
+
         # Key Findings Synthesis
         # -------------------------------------------------------------
         key_findings: List[KeyFinding] = []

@@ -53,7 +53,7 @@ def test_ac5_risk_score_and_breakdown():
 
     # Ensure rich vector maps exist and adhere to schema
     assert "identity" in breakdown.vectors
-    assert breakdown.vectors["identity"].rule_version == "v2.0.0-trust-core"
+    assert breakdown.vectors["identity"].rule_version == "v2.1.0-trust-core"
 
     # Ensure key findings list has categorized explanations
     assert len(eval_result["key_findings"]) >= 3

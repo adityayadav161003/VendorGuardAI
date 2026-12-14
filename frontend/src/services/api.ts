@@ -61,6 +61,24 @@ interface ClaimReviewResult {
 }
 
 export const api = {
+  async documentChecks(supplierId: string) {
+    const res = await handle(await fetch(API_BASE + '/suppliers/' + supplierId + '/document-checks', { headers: authHeaders() }));
+    if (!res.ok) throw new Error('Could not load document checks.');
+    return res.json();
+  },
+  async verifyDocument(supplierId: string, documentId: string) {
+    const path = API_BASE + '/suppliers/' + supplierId + '/documents/' + documentId + '/verify?live=true';
+    const res = await handle(await fetch(path, { method: 'POST', headers: authHeaders() }));
+    if (!res.ok) throw new Error(await errorDetail(res, 'Document check failed.'));
+    return res.json();
+  },
+  async checkRegistry(supplierId: string, kind: 'cin' | 'ifsc', code: string):
+    Promise<{snippet?: string; reason?: string; url?: string}> {
+    const path = `${API_BASE}/suppliers/${supplierId}/verify-${kind}?${kind}=${encodeURIComponent(code)}`;
+    const res = await handle(await fetch(path, { method: 'POST', headers: authHeaders() }));
+    if (!res.ok) throw new Error(res.status === 422 ? 'Check the identifier format.' : 'Lookup unavailable.');
+    return res.json();
+  },
   // ---------------- auth ----------------
   async login(email: string, password: string): Promise<{ access_token: string; user: AuthUser }> {
     const res = await fetch(`${API_BASE}/auth/login`, {
@@ -149,7 +167,7 @@ export const api = {
     return res.json();
   },
 
-  async exportReport(supplierId: string, format: 'html' | 'json'): Promise<void> {
+  async exportReport(supplierId: string, format: 'pdf' | 'html' | 'json'): Promise<void> {
     // Authenticated download: fetch as blob (an <a href> cannot carry the JWT header)
     const res = await handle(await fetch(`${API_BASE}/suppliers/${supplierId}/report/export?format=${format}`, { headers: authHeaders() }));
     if (!res.ok) throw new Error(await errorDetail(res, 'Export failed'));
@@ -157,9 +175,7 @@ export const api = {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = format === 'json'
-      ? `vendorguard-report-${supplierId}.json`
-      : `vendorguard-report-${supplierId}.html`;
+    link.download = "vendorguard-report-" + supplierId + "." + format;
     document.body.appendChild(link);
     link.click();
     link.remove();

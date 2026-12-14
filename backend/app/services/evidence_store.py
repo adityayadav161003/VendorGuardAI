@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy.orm import Session
 
 from app.models.entities import Document, ExtractedEntity
+from app.core.config import settings
 from data.fixtures.demo_data import DEMO_SUPPLIERS
 
 STOP_WORDS = {
@@ -113,6 +114,7 @@ class EvidenceStoreService:
             for ent in doc_entities:
                 evidence_pool.append({
                     "evidence_id": stable_evidence_id("ev-doc", ent.entity_id),
+                    "entity_type": ent.entity_type,
                     "source_type": f"DOCUMENT:{doc.document_type}",
                     "title": doc.file_name,
                     "snippet": ent.snippet or f"{ent.entity_type}: {ent.entity_value}",
@@ -154,7 +156,7 @@ class EvidenceStoreService:
         # Permitted fixture evidence for seeded demo suppliers
         fixture_evidence: List[Dict[str, Any]] = []
         demo = next((d for d in DEMO_SUPPLIERS if d["supplier_id"] == supplier_id), None)
-        if demo:
+        if settings.DEMO_MODE and demo and not docs:
             for ev in demo.get("evidence_sources", []):
                 item = {
                     "evidence_id": ev.get("evidence_id", stable_evidence_id("ev-fx", ev.get("title", ""))),

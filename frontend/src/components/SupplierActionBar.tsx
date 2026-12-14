@@ -22,7 +22,7 @@ interface SupplierActionBarProps {
   loading: boolean;
   onNewSupplierClick: () => void;
   onReanalyzeClick: () => void;
-  onExport: (format: 'html' | 'json') => void;
+  onExport: (format: 'pdf' | 'html' | 'json') => void;
   onInvitePortalClick: () => void;
 }
 
@@ -178,6 +178,19 @@ export const SupplierActionBar: React.FC<SupplierActionBarProps> = ({
             <div className="absolute right-0 mt-1.5 w-44 bg-cream-50 border border-cream-300 rounded-xl shadow-xl z-50 p-1.5 animate-scale-in space-y-1">
               <button
                 onClick={() => {
+                  onExport('pdf');
+                  setExportOpen(false);
+                }}
+                className="w-full text-left p-2 rounded-lg text-xs flex items-center gap-2 hover:bg-cream-150 text-espresso cursor-pointer"
+              >
+                <FileText className="w-3.5 h-3.5 text-olive-700" />
+                <div>
+                  <span className="font-semibold block">Illustrated PDF</span>
+                  <span className="text-[10px] text-stonewarm">Summary and evidence</span>
+                </div>
+              </button>
+              <button
+                onClick={() => {
                   onExport('html');
                   setExportOpen(false);
                 }}
@@ -185,8 +198,8 @@ export const SupplierActionBar: React.FC<SupplierActionBarProps> = ({
               >
                 <FileText className="w-3.5 h-3.5 text-olive-700" />
                 <div>
-                  <span className="font-semibold block">Print / PDF Report</span>
-                  <span className="text-[10px] text-stonewarm">Print-ready dossier</span>
+                  <span className="font-semibold block">HTML report</span>
+                  <span className="text-[10px] text-stonewarm">Open in a browser</span>
                 </div>
               </button>
               <button

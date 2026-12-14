@@ -10,6 +10,7 @@ from app.services.evidence_store import stable_evidence_id
 from app.services.registry_lookup import verify_ifsc_live
 from app.core.security import get_current_user, require_roles
 from app.models.entities import User
+from app.core.config import settings
 from data.fixtures.demo_data import DEMO_SUPPLIERS
 
 router = APIRouter()
@@ -23,7 +24,7 @@ def list_suppliers(
 ):
     """List all registered suppliers, seeded with demo fixtures if empty."""
     suppliers = db.query(Supplier).order_by(Supplier.created_at).offset(max(0, skip)).limit(max(1, min(limit, 200))).all()
-    if not suppliers:
+    if settings.DEMO_MODE and not suppliers and not skip:
         # Seed initial demo suppliers
         for ds in DEMO_SUPPLIERS:
             s = Supplier(
@@ -44,6 +45,8 @@ def list_suppliers(
 def get_supplier(supplier_id: str, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     supplier = db.query(Supplier).filter(Supplier.supplier_id == supplier_id).first()
     if not supplier:
+        if not settings.DEMO_MODE:
+            raise HTTPException(status_code=404, detail="Supplier not found")
         # Fallback check demo fixtures
         for ds in DEMO_SUPPLIERS:
             if ds["supplier_id"] == supplier_id:
@@ -166,4 +169,33 @@ def verify_supplier_ifsc(
         )
         db.commit()
 
+    return {**result, "supplier_id": supplier_id, "evidence_id": evidence_id}
+
+@router.post("/{supplier_id}/verify-cin")
+def verify_supplier_cin(
+    supplier_id: str,
+    cin: str = Query(..., max_length=32),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Compare a public CIN with the supplier's legal name via GLEIF."""
+    from app.services.registry_lookup import lookup_cin
+
+    supplier = db.query(Supplier).filter_by(supplier_id=supplier_id).first()
+    if not supplier:
+        raise HTTPException(status_code=404, detail="Supplier not found")
+    try:
+        result = lookup_cin(cin, supplier.name)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    evidence_id = None
+    if "snippet" in result:
+        evidence_id = stable_evidence_id("ev-cin", supplier_id, result["cin"], result["snippet"], result["url"])
+        if not db.query(EvidenceSource).filter_by(evidence_id=evidence_id).first():
+            db.add(EvidenceSource(evidence_id=evidence_id, supplier_id=supplier_id,
+                                  source_type="EXTERNAL_REGISTRY", title="GLEIF CIN cross-check",
+                                  url=result["url"], snippet=result["snippet"]))
+    record_event(db, "REGISTRY_CIN_CHECKED", supplier_id, user_id=current_user.user_id,
+                 details={"cin": result["cin"], "verified": result["verified"], "evidence_id": evidence_id})
+    db.commit()
     return {**result, "supplier_id": supplier_id, "evidence_id": evidence_id}

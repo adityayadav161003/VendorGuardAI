@@ -11,13 +11,13 @@ load_dotenv()
 
 class Settings(BaseModel):
     PROJECT_NAME: str = "VendorGuard AI"
-    VERSION: str = "0.2.0"
+    VERSION: str = "0.3.0"
     API_V1_STR: str = "/api"
     DESCRIPTION: str = "Evidence-Grounded Supplier Verification & Predictive Risk Intelligence Engine"
 
     BASE_DIR: Path = Path(__file__).resolve().parent.parent.parent
     DATA_DIR: Path = BASE_DIR / "data"
-    UPLOADS_DIR: Path = DATA_DIR / "uploads"
+    UPLOADS_DIR: Path = Path(os.getenv("VENDORGUARD_UPLOADS_DIR", DATA_DIR / "uploads"))
     FIXTURES_DIR: Path = DATA_DIR / "fixtures"
 
     DATABASE_URL: str = os.getenv("DATABASE_URL", f"sqlite:///{BASE_DIR}/vendorguard.db").replace(
@@ -28,8 +28,8 @@ class Settings(BaseModel):
     RISK_THRESHOLD_HIGH: float = 75.0
     RISK_THRESHOLD_MEDIUM: float = 50.0
     CLAIM_NLI_CONFIDENCE_THRESHOLD: float = 0.80
-    RULE_VERSION: str = "v2.0.0-trust-core"
-    DEMO_MODE: bool = os.getenv("DEMO_MODE", "true").lower() in ("1", "true", "yes")
+    RULE_VERSION: str = "v2.1.0-trust-core"
+    DEMO_MODE: bool = os.getenv("DEMO_MODE", "false" if os.getenv("RENDER") else "true").lower() in ("1", "true", "yes")
 
     # --- Security & access control ---
     # JWT signing secret: MUST be provided via JWT_SECRET in any real deployment.

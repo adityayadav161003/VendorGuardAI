@@ -11,7 +11,7 @@ const SHORTCUTS = [
   { key: 'j', label: 'Navigate to Next Supplier' },
   { key: 'k', label: 'Navigate to Previous Supplier' },
   { key: 'r', label: 'Re-run Analysis on Active Supplier' },
-  { key: 'e', label: 'Export Print-Ready PDF / HTML Report' },
+  { key: 'e', label: 'Download illustrated PDF report' },
   { key: '?', label: 'Open Keyboard Shortcuts Cheat Sheet' },
   { key: 'Esc', label: 'Close Active Modal or Audit Drawer' },
 ];

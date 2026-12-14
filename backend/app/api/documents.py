@@ -1,4 +1,6 @@
 import shutil
+from starlette.concurrency import run_in_threadpool
+from app.services.document_checks import pdf_signatures, process_upload, verify_document, check_file, report_checks
 import uuid
 from pathlib import Path
 from typing import List
@@ -123,16 +125,14 @@ async def upload_document(
         )
 
     try:
-        pages_content = document_ai_service.extract_text_from_file(
-            target_path, max_pages=settings.MAX_PDF_PAGES
+        pages_content = await run_in_threadpool(
+            document_ai_service.extract_text_from_file, target_path, max_pages=settings.MAX_PDF_PAGES
         )
     except Exception as e:
         target_path.unlink(missing_ok=True)
         raise HTTPException(status_code=400, detail=f"Could not read the file: {e}")
 
-    unreadable = document_ai_service.is_unreadable(pages_content)
-    combined_text = "\n\n".join([f"--- Page {p['page']} ---\n{p['text']}" for p in pages_content])
-
+    signatures = await run_in_threadpool(pdf_signatures, target_path)
     doc_record = Document(
         supplier_id=supplier_id,
         document_type=document_type,
@@ -140,35 +140,16 @@ async def upload_document(
         file_path=str(target_path),
         file_hash=file_hash,
         file_size=bytes_written,
-        extracted_text=combined_text[:10000],
-        metadata_json={"needs_ocr": unreadable} if unreadable else {},
-        status="NEEDS_OCR" if unreadable else "PROCESSED",
         uploaded_by=current_user.user_id,
     )
     db.add(doc_record)
-    db.commit()
-    db.refresh(doc_record)
-
-    # Extract entities with provenance (AC2)
-    extracted_entities = [] if unreadable else document_ai_service.extract_entities_with_provenance(pages_content)
-    for ent in extracted_entities:
-        ee = ExtractedEntity(
-            document_id=doc_record.document_id,
-            entity_type=ent["entity_type"],
-            entity_value=ent["entity_value"],
-            confidence_score=ent["confidence_score"],
-            page_number=ent["page_number"],
-            snippet=ent["snippet"]
-        )
-        db.add(ee)
-    db.commit()
-    db.refresh(doc_record)
-
+    db.flush()
+    count = process_upload(db, doc_record, pages_content, supplier.name, signatures)
     record_event(db, "DOCUMENT_UPLOADED", doc_record.document_id, user_id=current_user.user_id, details={
         "supplier_id": supplier_id,
         "document_type": doc_record.document_type,
-        "entities_extracted": len(extracted_entities),
-        "unreadable": unreadable,
+        "entities_extracted": count,
+        "unreadable": doc_record.status == "NEEDS_OCR",
     })
     db.commit()
 
@@ -202,3 +183,31 @@ def get_supplier_extracted_entities(
         }
         for e in entities
     ]
+
+@router.get("/{supplier_id}/document-checks")
+def document_checks(supplier_id: str, db: Session = Depends(get_db),
+                    current_user: User = Depends(get_current_user)):
+    supplier = db.query(Supplier).filter_by(supplier_id=supplier_id).first()
+    if not supplier:
+        raise HTTPException(404, "Supplier not found")
+    docs = db.query(Document).filter_by(supplier_id=supplier_id).order_by(Document.upload_time.desc())
+    return [dict(id=d.document_id, name=d.file_name, hash=d.file_hash,
+                 ocr_pages=(d.metadata_json or {}).get("ocr_pages", []),
+                 checks=report_checks(d, supplier.name)) for d in docs]
+
+
+@router.post("/{supplier_id}/documents/{document_id}/verify")
+def verify_uploaded_document(supplier_id: str, document_id: str, live: bool = False,
+                             db: Session = Depends(get_db),
+                             current_user: User = Depends(get_current_user)):
+    doc = db.query(Document).filter_by(document_id=document_id, supplier_id=supplier_id).first()
+    if not doc:
+        raise HTTPException(404, "Document not found")
+    if not check_file(doc):
+        raise HTTPException(409, "Original missing or changed. Cannot verify this file.")
+    result = verify_document(db, doc, doc.supplier.name, live)
+    record_event(db, "DOCUMENT_CHECKED", document_id, user_id=current_user.user_id,
+                 details={"supplier_id": supplier_id, "live": live, "file_hash": doc.file_hash,
+                          "results": [r["status"] for r in result["checks"]]})
+    db.commit()
+    return result

@@ -22,7 +22,7 @@ const LEVEL_STYLES = {
   LOW: {
     stroke: '#10b981',
     badge: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-    verdict: 'Ready to Onboard',
+    verdict: 'Review before onboarding',
   },
   MEDIUM: {
     stroke: '#f59e0b',
@@ -43,7 +43,7 @@ export const ScoreCard: React.FC<ScoreCardProps> = ({ report, onOpenVectorAudit 
   const style = isAssessable ? LEVEL_STYLES[level] : {
     stroke: '#94a3b8',
     badge: 'bg-slate-500/15 text-slate-300 border-slate-500/30',
-    verdict: 'Documents Needed',
+    verdict: 'Review required',
   };
 
   const radius = 44;
@@ -61,7 +61,7 @@ export const ScoreCard: React.FC<ScoreCardProps> = ({ report, onOpenVectorAudit 
 
   let plainSummary = 'All submitted documents and checks look consistent.';
   if (report.assessment_state === 'NOT_ASSESSABLE') {
-    plainSummary = 'No readable documents on file yet. Upload GST, PAN, or bank proof to generate a trust score.';
+    plainSummary = report.provisional_reason || 'Review the evidence before scoring this supplier.';
   } else if (conflictCount > 0) {
     plainSummary = `${conflictCount} document mismatch${conflictCount > 1 ? 'es' : ''} detected. Review the flagged items below before approving.`;
   } else if (report.assessment_state === 'PROVISIONAL') {
@@ -153,7 +153,7 @@ export const ScoreCard: React.FC<ScoreCardProps> = ({ report, onOpenVectorAudit 
               Trust Score
             </span>
             <div className="text-sm font-bold text-espresso flex items-center gap-1">
-              {isAssessable ? `${report.risk_level} RISK` : 'UNASSESSED'}
+              {report.assessment_state === 'PROVISIONAL' && report.risk_level === 'UNASSESSED' ? 'PROVISIONAL' : isAssessable ? `${report.risk_level} RISK` : 'UNASSESSED'}
               <ArrowUpRight className="w-3.5 h-3.5 text-stonewarm group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
             </div>
             <span className="text-[11px] text-stonewarm block">

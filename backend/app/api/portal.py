@@ -4,6 +4,9 @@ Provides tokenized, expiring, upload-only access for external vendors to submit 
 """
 
 import os
+from pathlib import Path
+from starlette.concurrency import run_in_threadpool
+from app.services.document_checks import pdf_signatures, process_upload
 import secrets
 from datetime import datetime, timezone, timedelta
 from typing import List, Optional
@@ -201,16 +204,13 @@ async def portal_upload_document(
         uploaded_by="SUPPLIER_PORTAL",
         status="PROCESSED",
     )
+    pages = await run_in_threadpool(document_ai_service.extract_text_from_file,
+                                    Path(dest_path), max_pages=settings.MAX_PDF_PAGES)
+    signatures = await run_in_threadpool(pdf_signatures, Path(dest_path))
     db.add(doc)
+    db.flush()
+    process_upload(db, doc, pages, supplier.name, signatures)
     db.commit()
-    db.refresh(doc)
-
-    # Process entities
-    try:
-        document_ai_service.process_document(db, doc.document_id)
-    except Exception as exc:
-        doc.status = "NEEDS_OCR"
-        db.commit()
 
     # Add timeline notification to buyer
     timeline = SupplierTimeline(
