@@ -11,7 +11,7 @@ load_dotenv()
 
 class Settings(BaseModel):
     PROJECT_NAME: str = "VendorGuard AI"
-    VERSION: str = "0.3.0"
+    VERSION: str = "0.3.1"
     API_V1_STR: str = "/api"
     DESCRIPTION: str = "Evidence-Grounded Supplier Verification & Predictive Risk Intelligence Engine"
 

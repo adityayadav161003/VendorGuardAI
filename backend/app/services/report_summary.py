@@ -126,3 +126,19 @@ def overview_html(report):
       <p>Coverage shows how much information was available for the checks. It does not measure the chance of fraud.</p>
       <h3>What we found</h3><ul>{facts}</ul><h3>What to do next</h3><ol>{steps}</ol>
     </section>"""
+
+
+def source_claims(report):
+    """Separate report calculations and upload counts from statements about a supplier."""
+    for claim in report.claims:
+        text = claim.claim_text.strip()
+        if text.startswith(f"{report.document_count} document(s) were submitted"):
+            continue
+        if text and text in (report.provisional_reason or ""):
+            continue
+        label = {"SUPPORTED": "Supported", "CONTRADICTED": "Conflicting evidence",
+                 "INSUFFICIENT_EVIDENCE": "Needs confirmation"}.get(claim.status, "Needs confirmation")
+        source = ""
+        if claim.status in {"SUPPORTED", "CONTRADICTED"} and claim.evidence_snippet:
+            source = f"{claim.source_doc_name or 'Source record'} - {claim.evidence_snippet[:220]}"
+        yield label, text, source, claim.reviewer_state

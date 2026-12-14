@@ -40,7 +40,7 @@ from app.services.claim_verifier import claim_verifier_service
 from app.services.evidence_store import evidence_store, stable_evidence_id
 from app.services.audit import record_event
 from app.services.report_pdf import build_report_pdf
-from app.services.report_summary import AREAS, overview_html, overview
+from app.services.report_summary import AREAS, overview_html, overview, source_claims
 from app.core.security import get_current_user, require_roles
 from app.core.tenancy import get_session_org
 from app.services.validators import (
@@ -784,7 +784,6 @@ def export_supplier_report(
         )
 
     severity_colors = {"success": "#16a34a", "info": "#2563eb", "warning": "#d97706", "danger": "#dc2626"}
-    status_colors = {"SUPPORTED": "#16a34a", "CONTRADICTED": "#dc2626", "INSUFFICIENT_EVIDENCE": "#d97706"}
     esc = html.escape
     raw_breakdown = report.risk_breakdown.model_dump()
     vector_map = raw_breakdown.get("vectors") or {}
@@ -802,10 +801,9 @@ def export_supplier_report(
         for f in report.key_findings
     )
     claims_html = "".join(
-        f'<li style="color:{status_colors.get(c.status, "#111")}"><b>{esc(c.status)}</b> ({c.confidence_score:.2f}, '
-        f"reviewer: {esc(c.reviewer_state)}) — {esc(c.claim_text)}<br><small>Source: {esc(c.source_doc_name or 'n/a')} | "
-        f"{esc((c.evidence_snippet or '')[:180])}</small></li>"
-        for c in report.claims
+        f"<li><b>{esc(label)}</b> (review: {esc(review)}) - {esc(statement)}"
+        f"<br><small>{esc(source)}</small></li>"
+        for label, statement, source, review in source_claims(report)
     )
     generated = report.generated_at.strftime("%d %b %Y %H:%M %Z") if report.generated_at else ""
 
@@ -863,7 +861,7 @@ body {{ padding:0 16px; overflow-wrap:anywhere; }}
 <ul>{findings_html or '<li>No discrepancies detected in submitted evidence.</li>'}</ul>
 
 <h2>Statements and supporting evidence</h2>
-<ul>{claims_html or '<li>No claims extracted.</li>'}</ul>
+<ul>{claims_html or '<li>No additional supplier statements to review.</li>'}</ul>
 
 <div class="disclaimer">
   <strong>How to use this report</strong><br>

@@ -16,3 +16,18 @@ def test_empty_profile_exports_plain_language_before_the_details():
     html = client.get(url + "html").text
     assert "Request documents" in html and "<svg" in html and "<progress" in html
     assert client.get(url + "json").json()["plain_language"]["title"] == "Request documents"
+
+
+def test_assessment_explanations_do_not_cite_a_supplier_file():
+    from types import SimpleNamespace
+    from app.services.report_summary import source_claims
+
+    note = "This score applies only to the available evidence."
+    report = SimpleNamespace(document_count=3, provisional_reason=note, claims=[
+        SimpleNamespace(claim_text=note),
+        SimpleNamespace(claim_text="3 document(s) were submitted for Example"),
+        SimpleNamespace(claim_text="The company owns a factory.", status="INSUFFICIENT_EVIDENCE",
+                        evidence_snippet="Unrelated wording", reviewer_state="PENDING"),
+    ])
+    assert list(source_claims(report)) == [
+        ("Needs confirmation", "The company owns a factory.", "", "PENDING")]
